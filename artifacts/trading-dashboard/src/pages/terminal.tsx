@@ -38,14 +38,15 @@ export default function Terminal() {
   const prevBidRef = useRef<number | null>(null);
   const [flash, setFlash] = useState<"up" | "down" | null>(null);
   useEffect(() => {
-    if (!livePrice) return;
-    if (prevBidRef.current === null) { prevBidRef.current = livePrice.bid; return; }
+    if (!livePrice) return undefined;
+    if (prevBidRef.current === null) { prevBidRef.current = livePrice.bid; return undefined; }
     if (livePrice.bid !== prevBidRef.current) {
       setFlash(livePrice.bid > prevBidRef.current ? "up" : "down");
       prevBidRef.current = livePrice.bid;
       const t = setTimeout(() => setFlash(null), 400);
       return () => clearTimeout(t);
     }
+    return undefined;
   }, [livePrice]);
 
   // ── HTTP: OHLCV candles ─────────────────────────────────────────────────
@@ -280,6 +281,10 @@ export default function Terminal() {
                   candles={candles}
                   livePrice={livePrice?.bid ?? null}
                   symbol={activeSymbol}
+                  sl={sl ? parseFloat(sl) : null}
+                  tp={tp ? parseFloat(tp) : null}
+                  onSlChange={(p) => setSl(p.toString())}
+                  onTpChange={(p) => setTp(p.toString())}
                 />
               )}
             </div>
