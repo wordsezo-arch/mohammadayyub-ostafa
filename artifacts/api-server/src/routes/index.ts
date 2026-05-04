@@ -5,6 +5,7 @@ import marketRouter from "./market";
 import walletRouter from "./wallet";
 import tradesRouter from "./trades";
 import transactionsRouter from "./transactions";
+import adminRouter from "./admin";
 
 const router: IRouter = Router();
 
@@ -14,5 +15,6 @@ router.use(marketRouter);
 router.use(walletRouter);
 router.use(tradesRouter);
 router.use(transactionsRouter);
+router.use(adminRouter);
 
 export default router;

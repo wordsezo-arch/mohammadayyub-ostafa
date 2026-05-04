@@ -1,6 +1,7 @@
 import { Link, useLocation } from "wouter";
-import { Activity, Clock, PieChart, LogOut, User, Wallet } from "lucide-react";
+import { Activity, Clock, PieChart, LogOut, User, Wallet, ShieldCheck } from "lucide-react";
 import { useGetWallet, getGetWalletQueryKey } from "@workspace/api-client-react";
+import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@workspace/replit-auth-web";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlertsPanel } from "@/components/alerts-panel";
@@ -17,12 +18,21 @@ export function Layout({ children }: { children: React.ReactNode }) {
   // Single shared WebSocket connection via context
   const { prices, connected, activeSymbol } = useTradingContext();
 
-  const navItems = [
+  const { data: adminCheck } = useQuery({
+    queryKey: ["admin-check"],
+    queryFn: () => fetch("/api/admin/check", { credentials: "include" }).then(r => r.json()) as Promise<{ isAdmin: boolean }>,
+    staleTime: 60_000,
+  });
+
+  const baseNav = [
     { href: "/", icon: Activity, label: "Terminal" },
     { href: "/history", icon: Clock, label: "History" },
     { href: "/summary", icon: PieChart, label: "Summary" },
     { href: "/cashier", icon: Wallet, label: "Cashier" },
   ];
+  const navItems = adminCheck?.isAdmin
+    ? [...baseNav, { href: "/admin/transactions", icon: ShieldCheck, label: "Admin" }]
+    : baseNav;
 
   const { data: wallet, isLoading } = useGetWallet({
     query: { queryKey: getGetWalletQueryKey(), refetchInterval: 2000 },

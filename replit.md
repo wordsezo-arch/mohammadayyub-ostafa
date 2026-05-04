@@ -50,6 +50,25 @@ pnpm --filter @workspace/db run push           # push schema to dev DB
 
 - `POST /api/trades` — open position
 - `POST /api/trades/:id/close` — close position
+- `POST /api/transactions/deposit` — submit deposit request
+- `POST /api/transactions/withdraw` — submit withdrawal request
+
+## Admin System
+
+- `GET /api/admin/check` — public; returns `{isAdmin, userId, configured}` for setup guidance
+- `GET /api/admin/transactions` — all transactions (admin only)
+- `POST /api/admin/transactions/:id/approve` — sets status = `completed` (admin only)
+- `POST /api/admin/transactions/:id/reject` — sets status = `cancelled` (admin only)
+- Guard: `adminMiddleware` (`artifacts/api-server/src/middlewares/adminMiddleware.ts`) — checks `req.user.id === ADMIN_USER_ID`
+- **Setup:** set `ADMIN_USER_ID` env var (shared) to your Replit user ID. Navigate to `/admin/transactions` while NOT yet configured to see your user ID displayed.
+- Admin page (`/admin/transactions`) renders with its own standalone layout (no sidebar); for admin users only the sidebar shows an "Admin" nav link (ShieldCheck icon)
+
+## Cashier System
+
+- `transactions` DB table: `id`, `type` (deposit/withdrawal), `method` (crypto_trc20/card_visa/card_mastercard), `amount`, `currency`, `status` (pending/completed/failed/cancelled), `address`, `cardLast4`, `note`, `createdAt`, `updatedAt`
+- Wallet balance = `$10,000 initial + realizedPnl - commissions + completedDeposits - completedWithdrawals` (all dynamic from DB)
+- Deposit address (USDT TRC20): `TQoHnbLvnx8YYBtmLDrKijFp9xWkTRAMZV`
+- Commission: $1 fixed per trade (regardless of lot size or symbol)
 
 ## Frontend Architecture
 

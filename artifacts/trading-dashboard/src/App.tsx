@@ -11,6 +11,7 @@ import Terminal from "@/pages/terminal";
 import History from "@/pages/history";
 import Summary from "@/pages/summary";
 import Cashier from "@/pages/cashier";
+import AdminTransactions from "@/pages/admin-transactions";
 import LoginPage from "@/pages/login";
 import NotFound from "@/pages/not-found";
 
@@ -40,15 +41,22 @@ function Router() {
     <AuthGuard>
       {/* TradingProvider lives inside AuthGuard so WS only opens when authed */}
       <TradingProvider>
-        <Layout>
-          <Switch>
-            <Route path="/" component={Terminal} />
-            <Route path="/history" component={History} />
-            <Route path="/summary" component={Summary} />
-            <Route path="/cashier" component={Cashier} />
-            <Route component={NotFound} />
-          </Switch>
-        </Layout>
+        <Switch>
+          {/* Admin page has its own standalone layout */}
+          <Route path="/admin/transactions" component={AdminTransactions} />
+          {/* All other pages share the trading Layout */}
+          <Route>
+            <Layout>
+              <Switch>
+                <Route path="/" component={Terminal} />
+                <Route path="/history" component={History} />
+                <Route path="/summary" component={Summary} />
+                <Route path="/cashier" component={Cashier} />
+                <Route component={NotFound} />
+              </Switch>
+            </Layout>
+          </Route>
+        </Switch>
       </TradingProvider>
     </AuthGuard>
   );
