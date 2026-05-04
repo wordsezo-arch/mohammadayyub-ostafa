@@ -6,6 +6,8 @@ import { CreateDepositBody, CreateWithdrawalBody } from "@workspace/api-zod";
 
 const router = Router();
 
+const MAX_SCREENSHOT_BYTES = 8 * 1024 * 1024; // 8 MB base64 cap
+
 function formatTx(tx: typeof transactionsTable.$inferSelect) {
   return {
     id: tx.id,
@@ -17,6 +19,7 @@ function formatTx(tx: typeof transactionsTable.$inferSelect) {
     address: tx.address ?? null,
     cardLast4: tx.cardLast4 ?? null,
     note: tx.note ?? null,
+    screenshotUrl: tx.screenshotUrl ?? null,
     createdAt: tx.createdAt.toISOString(),
     updatedAt: tx.updatedAt.toISOString(),
   };
@@ -43,6 +46,19 @@ router.post("/transactions/deposit", async (req, res) => {
 
   const { method, amount, address, cardLast4, note } = body.data;
 
+  // Optional screenshot (base64 data URL)
+  const screenshotUrl: string | null = (() => {
+    const raw = req.body.screenshotUrl;
+    if (!raw || typeof raw !== "string") return null;
+    if (!raw.startsWith("data:image/")) {
+      return null; // silently ignore non-image data
+    }
+    if (Buffer.byteLength(raw, "utf8") > MAX_SCREENSHOT_BYTES) {
+      return null; // too large, ignore
+    }
+    return raw;
+  })();
+
   if (amount <= 0) { res.status(400).json({ error: "Amount must be positive" }); return; }
 
   try {
@@ -55,9 +71,10 @@ router.post("/transactions/deposit", async (req, res) => {
       address: address ?? null,
       cardLast4: cardLast4 ?? null,
       note: note ?? null,
+      screenshotUrl,
     }).returning();
 
-    req.log.info({ txId: tx.id, method, amount }, "Deposit created");
+    req.log.info({ txId: tx.id, method, amount, hasScreenshot: !!screenshotUrl }, "Deposit created");
     res.status(201).json(formatTx(tx));
   } catch (err) {
     req.log.error({ err }, "Error creating deposit");

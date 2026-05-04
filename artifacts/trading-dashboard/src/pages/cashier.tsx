@@ -1,12 +1,11 @@
-import { useState, useEffect } from "react";
-import { useLocation } from "wouter";
-import { Copy, CheckCheck, Wallet, CreditCard, Bitcoin, ArrowDownCircle, ArrowUpCircle, Clock, CheckCircle, XCircle, AlertCircle, ExternalLink, ShieldCheck } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { Copy, CheckCheck, Wallet, CreditCard, Bitcoin, ArrowDownCircle, ArrowUpCircle, Clock, CheckCircle, XCircle, AlertCircle, Upload, ImageIcon, X } from "lucide-react";
 import { useGetTransactions, getGetTransactionsQueryKey, useCreateWithdrawal } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 
-const DEPOSIT_ADDRESS = "TQoHnbLvnx8YYBtmLDrKijFp9xWkTRAMZV";
+const DEPOSIT_ADDRESS = "TDyFCozZakn6mzLwqHidQQmUv53HT77XVB";
 const MIN_DEPOSIT = 10;
 const MIN_WITHDRAW = 10;
 
@@ -47,36 +46,76 @@ function CopyButton({ value }: { value: string }) {
   );
 }
 
-// ── Payment result banner ─────────────────────────────────────────────────────
-function PaymentResultBanner({ result, onDismiss }: { result: "success" | "cancelled"; onDismiss: () => void }) {
-  if (result === "success") {
-    return (
-      <div className="rounded-lg border border-success/40 bg-success/10 p-4 flex items-start gap-3">
-        <CheckCircle className="h-5 w-5 text-success shrink-0 mt-0.5" />
-        <div className="flex-1 min-w-0">
-          <p className="font-semibold text-success">Payment successful!</p>
-          <p className="text-sm text-success/80 mt-0.5">
-            Your deposit has been confirmed and credited to your account. Your wallet balance has been updated.
-          </p>
-        </div>
-        <button onClick={onDismiss} className="text-success/60 hover:text-success shrink-0">
-          <XCircle className="h-4 w-4" />
-        </button>
-      </div>
-    );
-  }
+// ── Screenshot picker ─────────────────────────────────────────────────────────
+function ScreenshotPicker({
+  value,
+  onChange,
+}: {
+  value: string | null;
+  onChange: (dataUrl: string | null) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const { toast } = useToast();
+
+  const handleFile = (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      toast({ title: "Invalid file", description: "Please select an image file.", variant: "destructive" });
+      return;
+    }
+    if (file.size > 6 * 1024 * 1024) {
+      toast({ title: "File too large", description: "Screenshot must be under 6 MB.", variant: "destructive" });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (e) => onChange(e.target?.result as string);
+    reader.readAsDataURL(file);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if (file) handleFile(file);
+  };
+
   return (
-    <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 flex items-start gap-3">
-      <XCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-      <div className="flex-1 min-w-0">
-        <p className="font-semibold text-destructive">Payment cancelled</p>
-        <p className="text-sm text-destructive/80 mt-0.5">
-          Your payment was not completed. No funds were taken. You can try again below.
-        </p>
-      </div>
-      <button onClick={onDismiss} className="text-destructive/60 hover:text-destructive shrink-0">
-        <XCircle className="h-4 w-4" />
-      </button>
+    <div>
+      <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider">
+        Payment Screenshot <span className="text-yellow-400 normal-case font-normal">(required)</span>
+      </label>
+
+      {value ? (
+        <div className="mt-1.5 relative rounded-lg overflow-hidden border border-border">
+          <img src={value} alt="Payment screenshot" className="w-full max-h-64 object-contain bg-muted/30" />
+          <button
+            onClick={() => onChange(null)}
+            className="absolute top-2 right-2 h-7 w-7 rounded-full bg-background/90 border border-border flex items-center justify-center hover:bg-destructive/10 hover:text-destructive transition-colors"
+            title="Remove screenshot"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : (
+        <div
+          onClick={() => inputRef.current?.click()}
+          onDrop={handleDrop}
+          onDragOver={(e) => e.preventDefault()}
+          className="mt-1.5 border-2 border-dashed border-border rounded-lg p-6 flex flex-col items-center gap-2 cursor-pointer hover:border-primary/50 hover:bg-primary/3 transition-colors"
+        >
+          <Upload className="h-7 w-7 text-muted-foreground" />
+          <p className="text-sm text-muted-foreground text-center">
+            Drop your screenshot here or <span className="text-primary font-medium">browse</span>
+          </p>
+          <p className="text-xs text-muted-foreground">PNG, JPG, WEBP · Max 6 MB</p>
+        </div>
+      )}
+
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); }}
+      />
     </div>
   );
 }
@@ -85,58 +124,68 @@ function PaymentResultBanner({ result, onDismiss }: { result: "success" | "cance
 function DepositTab() {
   const [method, setMethod] = useState<Method>("crypto_trc20");
   const [amount, setAmount] = useState("");
-  const [stripeLoading, setStripeLoading] = useState(false);
+  const [screenshot, setScreenshot] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const { toast } = useToast();
   const qc = useQueryClient();
 
-  // ── Crypto TRC20 submit (manual/admin-approved, unchanged) ──
-  const [cryptoSubmitting, setCryptoSubmitting] = useState(false);
   const handleCryptoDeposit = async () => {
     const amt = parseFloat(amount);
     if (!amount || isNaN(amt) || amt < MIN_DEPOSIT) {
-      toast({ title: "Invalid amount", description: `Minimum deposit is $${MIN_DEPOSIT}.`, variant: "destructive" }); return;
+      toast({ title: "Invalid amount", description: `Minimum deposit is $${MIN_DEPOSIT} USDT.`, variant: "destructive" }); return;
     }
-    setCryptoSubmitting(true);
+    if (!screenshot) {
+      toast({ title: "Screenshot required", description: "Please attach a screenshot of your payment.", variant: "destructive" }); return;
+    }
+    setSubmitting(true);
     try {
       const res = await fetch("/api/transactions/deposit", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ method: "crypto_trc20", amount: amt, address: DEPOSIT_ADDRESS }),
+        body: JSON.stringify({
+          method: "crypto_trc20",
+          amount: amt,
+          address: DEPOSIT_ADDRESS,
+          note: "Manual USDT TRC20 deposit with screenshot",
+          screenshotUrl: screenshot,
+        }),
       });
-      if (!res.ok) throw new Error((await res.json()).error ?? "Failed");
-      toast({ title: "Deposit Submitted", description: `$${amt.toFixed(2)} USDT deposit is pending confirmation.` });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Failed");
+      toast({ title: "Deposit Submitted", description: `$${amt.toFixed(2)} USDT deposit submitted. Admin will verify and credit your account shortly.` });
       qc.invalidateQueries({ queryKey: getGetTransactionsQueryKey() });
       setAmount("");
+      setScreenshot(null);
     } catch {
       toast({ title: "Error", description: "Could not submit deposit.", variant: "destructive" });
     } finally {
-      setCryptoSubmitting(false);
+      setSubmitting(false);
     }
   };
 
-  // ── Stripe card checkout ──
   const handleCardDeposit = async () => {
     const amt = parseFloat(amount);
     if (!amount || isNaN(amt) || amt < MIN_DEPOSIT) {
       toast({ title: "Invalid amount", description: `Minimum deposit is $${MIN_DEPOSIT}.`, variant: "destructive" }); return;
     }
-    setStripeLoading(true);
+    setSubmitting(true);
     try {
-      const res = await fetch("/api/stripe/create-checkout", {
+      const res = await fetch("/api/transactions/deposit", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: amt, method }),
+        body: JSON.stringify({ method, amount: amt, note: `Manual ${method === "card_visa" ? "Visa" : "Mastercard"} deposit` }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Failed to create payment session");
-      // Redirect to Stripe hosted checkout
-      window.location.href = data.url;
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Could not start payment. Please try again.";
-      toast({ title: "Payment Error", description: msg, variant: "destructive" });
-      setStripeLoading(false);
+      if (!res.ok) throw new Error(data.error ?? "Failed");
+      toast({ title: "Deposit Requested", description: `$${amt.toFixed(2)} deposit submitted for review. Our team will process it within 24 hours.` });
+      qc.invalidateQueries({ queryKey: getGetTransactionsQueryKey() });
+      setAmount("");
+    } catch {
+      toast({ title: "Error", description: "Could not submit deposit.", variant: "destructive" });
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -148,12 +197,12 @@ function DepositTab() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {([
             { id: "crypto_trc20",    label: "USDT / Binance", sub: "TRC20 Network",    icon: Bitcoin },
-            { id: "card_visa",       label: "Visa",           sub: "Instant • Stripe", icon: CreditCard },
-            { id: "card_mastercard", label: "Mastercard",     sub: "Instant • Stripe", icon: CreditCard },
+            { id: "card_visa",       label: "Visa",           sub: "Manual review",    icon: CreditCard },
+            { id: "card_mastercard", label: "Mastercard",     sub: "Manual review",    icon: CreditCard },
           ] as { id: Method; label: string; sub: string; icon: typeof Bitcoin }[]).map(m => (
             <button
               key={m.id}
-              onClick={() => setMethod(m.id)}
+              onClick={() => { setMethod(m.id); setAmount(""); setScreenshot(null); }}
               className={`flex items-center gap-3 p-4 rounded-lg border text-left transition-colors ${
                 method === m.id
                   ? "border-primary bg-primary/10 text-primary"
@@ -170,90 +219,109 @@ function DepositTab() {
         </div>
       </div>
 
-      {/* ── Crypto TRC20 panel ── */}
+      {/* ── USDT TRC20 panel ── */}
       {method === "crypto_trc20" && (
-        <div className="rounded-lg border border-border bg-card p-5 space-y-4">
+        <div className="rounded-lg border border-border bg-card p-5 space-y-5">
           <div className="flex items-center gap-2 text-sm font-semibold">
             <Bitcoin className="h-4 w-4 text-yellow-400" />
-            Send USDT (TRC20) to this address
+            Manual USDT (TRC20) Deposit
           </div>
-          <div className="rounded-md bg-muted/50 border border-border p-3">
-            <p className="text-[10px] text-muted-foreground uppercase font-semibold mb-1.5 tracking-wider">Deposit Address (TRC20)</p>
-            <div className="flex items-center gap-2">
-              <code className="flex-1 text-sm font-mono break-all text-foreground">{DEPOSIT_ADDRESS}</code>
-              <CopyButton value={DEPOSIT_ADDRESS} />
-            </div>
-          </div>
-          <div className="flex justify-center">
-            <div className="h-36 w-36 rounded-lg border-2 border-dashed border-border flex flex-col items-center justify-center text-muted-foreground gap-2">
-              <Bitcoin className="h-8 w-8 text-yellow-400/60" />
-              <span className="text-[10px] text-center leading-tight">QR Code<br/>TRC20</span>
-            </div>
-          </div>
-          <div className="rounded-md bg-yellow-500/5 border border-yellow-500/20 p-3 text-xs text-yellow-400 space-y-1">
-            <p className="font-semibold">Important:</p>
-            <ul className="list-disc list-inside space-y-0.5 text-yellow-400/80">
-              <li>Only send USDT on the <strong>TRC20</strong> network</li>
-              <li>Minimum deposit: <strong>${MIN_DEPOSIT} USDT</strong></li>
-              <li>Deposits are reviewed and credited by the admin</li>
-              <li>Sending any other token will result in permanent loss</li>
-            </ul>
-          </div>
-          <div>
-            <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider">I'm depositing (USDT)</label>
-            <div className="flex mt-1.5 gap-2">
-              <input
-                type="number" min={MIN_DEPOSIT} step="0.01" value={amount}
-                onChange={e => setAmount(e.target.value)}
-                placeholder={`Min. ${MIN_DEPOSIT}`}
-                className="flex-1 h-10 rounded-md border border-border bg-muted/50 px-3 font-mono text-sm focus:outline-none focus:border-primary"
+
+          {/* QR + address side by side on sm+ */}
+          <div className="flex flex-col sm:flex-row gap-4 items-start">
+            {/* QR code via public API */}
+            <div className="shrink-0 rounded-lg overflow-hidden border border-border bg-white p-2 self-center">
+              <img
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(DEPOSIT_ADDRESS)}&margin=4`}
+                alt="USDT TRC20 QR Code"
+                width={150}
+                height={150}
+                className="block"
               />
-              <button
-                onClick={handleCryptoDeposit} disabled={cryptoSubmitting}
-                className="h-10 px-5 rounded-md bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 disabled:opacity-50 transition-colors"
-              >
-                {cryptoSubmitting ? "Submitting…" : "Confirm Deposit"}
-              </button>
+            </div>
+
+            <div className="flex-1 space-y-3">
+              {/* Wallet address */}
+              <div className="rounded-md bg-muted/50 border border-border p-3">
+                <p className="text-[10px] text-muted-foreground uppercase font-semibold mb-1.5 tracking-wider">Deposit Address (TRC20)</p>
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 text-xs font-mono break-all text-foreground">{DEPOSIT_ADDRESS}</code>
+                  <CopyButton value={DEPOSIT_ADDRESS} />
+                </div>
+              </div>
+
+              {/* Warning */}
+              <div className="rounded-md bg-yellow-500/5 border border-yellow-500/20 p-3 text-xs text-yellow-400 space-y-0.5">
+                <p className="font-semibold">Important:</p>
+                <ul className="list-disc list-inside space-y-0.5 text-yellow-400/80 mt-1">
+                  <li>Send <strong>USDT only</strong> on the <strong>TRC20</strong> network</li>
+                  <li>Minimum: <strong>${MIN_DEPOSIT} USDT</strong></li>
+                  <li>Other tokens/networks = permanent loss</li>
+                </ul>
+              </div>
             </div>
           </div>
+
+          {/* Step-by-step instructions */}
+          <div className="rounded-md bg-muted/30 border border-border p-4 text-xs text-muted-foreground space-y-2">
+            <p className="font-semibold text-foreground text-sm">How to deposit:</p>
+            <div className="space-y-1.5 mt-1">
+              <p><span className="text-primary font-bold">1.</span> Send USDT (TRC20) to the address above</p>
+              <p><span className="text-primary font-bold">2.</span> Take a screenshot showing the completed transaction</p>
+              <p><span className="text-primary font-bold">3.</span> Enter the amount below, attach the screenshot, and submit</p>
+              <p><span className="text-primary font-bold">4.</span> Admin verifies on-chain and credits your account</p>
+            </div>
+          </div>
+
+          {/* Amount */}
+          <div>
+            <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider">Amount Sent (USDT)</label>
+            <input
+              type="number" min={MIN_DEPOSIT} step="0.01" value={amount}
+              onChange={e => setAmount(e.target.value)}
+              placeholder={`Min. ${MIN_DEPOSIT}`}
+              className="mt-1.5 w-full h-10 rounded-md border border-border bg-muted/50 px-3 font-mono text-sm focus:outline-none focus:border-primary"
+            />
+          </div>
+
+          {/* Screenshot upload */}
+          <ScreenshotPicker value={screenshot} onChange={setScreenshot} />
+
+          <button
+            onClick={handleCryptoDeposit}
+            disabled={submitting || !amount || parseFloat(amount) < MIN_DEPOSIT || !screenshot}
+            className="w-full h-11 rounded-md bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
+          >
+            {submitting ? (
+              <><div className="h-4 w-4 border-2 border-primary-foreground border-t-transparent rounded-full animate-spin" />Submitting…</>
+            ) : (
+              <><ImageIcon className="h-4 w-4" />Submit Deposit + Screenshot</>
+            )}
+          </button>
         </div>
       )}
 
-      {/* ── Card panel (Stripe Checkout) ── */}
+      {/* ── Card panel (manual review) ── */}
       {(method === "card_visa" || method === "card_mastercard") && (
-        <div className="rounded-lg border border-border bg-card p-5 space-y-5">
+        <div className="rounded-lg border border-border bg-card p-5 space-y-4">
           <div className="flex items-center gap-2 text-sm font-semibold">
             <CreditCard className="h-4 w-4 text-primary" />
-            {method === "card_visa" ? "Visa" : "Mastercard"} — Secure Card Deposit
+            {method === "card_visa" ? "Visa" : "Mastercard"} Deposit — Manual Review
           </div>
-
-          {/* Security trust badges */}
-          <div className="flex flex-wrap gap-3">
-            {[
-              { icon: ShieldCheck, label: "SSL Encrypted" },
-              { icon: ShieldCheck, label: "PCI DSS Compliant" },
-              { icon: ShieldCheck, label: "Powered by Stripe" },
-            ].map(b => (
-              <div key={b.label} className="flex items-center gap-1.5 text-xs text-muted-foreground bg-muted/50 border border-border rounded px-2 py-1">
-                <b.icon className="h-3 w-3 text-success" />
-                {b.label}
-              </div>
-            ))}
+          <div className="rounded-md bg-muted/30 border border-border p-3 text-xs text-muted-foreground">
+            Enter the amount you wish to deposit. Our support team will contact you with payment instructions and credit your account within 24 hours.
           </div>
-
-          {/* Amount input */}
           <div>
-            <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider">Deposit Amount (USD)</label>
+            <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider">Amount (USD)</label>
             <div className="relative mt-1.5">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-mono">$</span>
               <input
                 type="number" min={MIN_DEPOSIT} step="0.01" value={amount}
                 onChange={e => setAmount(e.target.value)}
                 placeholder={`Min. ${MIN_DEPOSIT}.00`}
-                className="w-full h-11 rounded-md border border-border bg-muted/50 pl-7 pr-4 font-mono text-sm focus:outline-none focus:border-primary"
+                className="w-full h-10 rounded-md border border-border bg-muted/50 pl-7 pr-4 font-mono text-sm focus:outline-none focus:border-primary"
               />
             </div>
-            {/* Quick-fill amounts */}
             <div className="flex gap-2 mt-2 flex-wrap">
               {[50, 100, 250, 500, 1000].map(q => (
                 <button key={q} onClick={() => setAmount(String(q))}
@@ -263,31 +331,12 @@ function DepositTab() {
               ))}
             </div>
           </div>
-
-          {/* Checkout info */}
-          <div className="rounded-md bg-primary/5 border border-primary/20 p-3 text-xs text-muted-foreground space-y-1">
-            <p className="font-semibold text-foreground">How it works:</p>
-            <p>1. Click "Pay with Card" — you'll be taken to Stripe's secure checkout</p>
-            <p>2. Enter your card details on Stripe's hosted page (we never see your card number)</p>
-            <p>3. Once payment succeeds, your balance is credited <span className="text-success font-semibold">instantly and automatically</span></p>
-          </div>
-
           <button
             onClick={handleCardDeposit}
-            disabled={stripeLoading || !amount || parseFloat(amount) < MIN_DEPOSIT}
-            className="w-full h-12 rounded-md bg-primary text-primary-foreground font-bold text-sm hover:bg-primary/90 disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
+            disabled={submitting || !amount || parseFloat(amount) < MIN_DEPOSIT}
+            className="w-full h-11 rounded-md bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 disabled:opacity-50 transition-colors"
           >
-            {stripeLoading ? (
-              <>
-                <div className="h-4 w-4 border-2 border-primary-foreground border-t-transparent rounded-full animate-spin" />
-                Redirecting to Stripe…
-              </>
-            ) : (
-              <>
-                <ExternalLink className="h-4 w-4" />
-                Pay ${amount ? parseFloat(amount).toFixed(2) : "0.00"} with Card
-              </>
-            )}
+            {submitting ? "Submitting…" : `Request $${amount ? parseFloat(amount).toFixed(2) : "0.00"} Deposit`}
           </button>
         </div>
       )}
@@ -334,7 +383,7 @@ function WithdrawTab() {
         <p className="text-xs text-muted-foreground uppercase font-semibold mb-3 tracking-wider">Select withdrawal method</p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {([
-            { id: "crypto_trc20",    label: "USDT / Binance", sub: "TRC20 Network",    icon: Bitcoin },
+            { id: "crypto_trc20",    label: "USDT / Binance", sub: "TRC20 Network",     icon: Bitcoin },
             { id: "card_visa",       label: "Visa",           sub: "3–5 business days", icon: CreditCard },
             { id: "card_mastercard", label: "Mastercard",     sub: "3–5 business days", icon: CreditCard },
           ] as { id: Method; label: string; sub: string; icon: typeof Bitcoin }[]).map(m => (
@@ -388,7 +437,7 @@ function WithdrawTab() {
           </div>
           <div className="grid grid-cols-1 gap-3">
             <div>
-              <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider">Card Number (last 4 digits for reference)</label>
+              <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider">Card Number (for reference)</label>
               <input type="text" maxLength={19} value={cardNumber}
                 onChange={e => { const v = e.target.value.replace(/\D/g, "").slice(0, 16); setCardNumber(v.replace(/(.{4})/g, "$1 ").trim()); }}
                 placeholder="1234 5678 9012 3456"
@@ -466,7 +515,7 @@ function HistoryTab() {
                   </td>
                   <td className="px-4 py-3 text-xs text-muted-foreground"><MethodLabel method={tx.method} /></td>
                   <td className="px-4 py-3 text-xs text-muted-foreground font-mono max-w-[160px] truncate">
-                    {tx.address ?? tx.note ?? (tx.cardLast4 ? `···· ${tx.cardLast4}` : "—")}
+                    {(tx as any).address ?? tx.note ?? (tx.cardLast4 ? `···· ${tx.cardLast4}` : "—")}
                   </td>
                   <td className={`px-4 py-3 font-mono font-bold text-right text-xs ${
                     tx.type === "deposit" ? "text-success" : "text-destructive"
@@ -487,21 +536,15 @@ function HistoryTab() {
 // ── Main Cashier Page ─────────────────────────────────────────────────────────
 export default function Cashier() {
   const [tab, setTab] = useState<Tab>("deposit");
-  const [, setLocation] = useLocation();
   const qc = useQueryClient();
 
-  // Detect Stripe return (success or cancelled)
-  const [paymentResult, setPaymentResult] = useState<"success" | "cancelled" | null>(null);
-
+  // Detect Stripe return (success or cancelled) — kept for backward compat
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const payment = params.get("payment");
     if (payment === "success" || payment === "cancelled") {
-      setPaymentResult(payment);
       setTab("history");
-      // Invalidate wallet + transactions so balance updates immediately
       qc.invalidateQueries({ queryKey: getGetTransactionsQueryKey() });
-      // Clean the URL without a full reload
       window.history.replaceState({}, "", window.location.pathname);
     }
   }, [qc]);
@@ -514,7 +557,6 @@ export default function Cashier() {
 
   return (
     <div className="max-w-2xl mx-auto p-6 space-y-6">
-      {/* Page header */}
       <div>
         <h1 className="text-2xl font-bold flex items-center gap-2">
           <Wallet className="h-6 w-6 text-primary" />
@@ -525,12 +567,6 @@ export default function Cashier() {
         </p>
       </div>
 
-      {/* Payment result banner */}
-      {paymentResult && (
-        <PaymentResultBanner result={paymentResult} onDismiss={() => setPaymentResult(null)} />
-      )}
-
-      {/* Tab navigation */}
       <div className="flex gap-1 p-1 bg-muted rounded-lg">
         {tabs.map(t => (
           <button
@@ -545,7 +581,6 @@ export default function Cashier() {
         ))}
       </div>
 
-      {/* Tab content */}
       {tab === "deposit"  && <DepositTab />}
       {tab === "withdraw" && <WithdrawTab />}
       {tab === "history"  && <HistoryTab />}

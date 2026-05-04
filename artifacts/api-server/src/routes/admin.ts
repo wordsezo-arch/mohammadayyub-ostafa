@@ -17,6 +17,7 @@ function formatTx(tx: typeof transactionsTable.$inferSelect) {
     address: tx.address ?? null,
     cardLast4: tx.cardLast4 ?? null,
     note: tx.note ?? null,
+    screenshotUrl: tx.screenshotUrl ?? null,
     createdAt: tx.createdAt.toISOString(),
     updatedAt: tx.updatedAt.toISOString(),
   };

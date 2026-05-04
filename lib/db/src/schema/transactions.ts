@@ -12,6 +12,7 @@ export const transactionsTable = pgTable("transactions", {
   address: text("address"), // crypto address (deposit source or withdrawal destination)
   cardLast4: text("card_last4"), // last 4 digits of card
   note: text("note"),
+  screenshotUrl: text("screenshot_url"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow().$onUpdate(() => new Date()),
 });
