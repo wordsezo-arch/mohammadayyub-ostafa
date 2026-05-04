@@ -5,12 +5,23 @@ import {
 } from "@workspace/api-client-react";
 import { useTradingContext } from "@/contexts/trading-context";
 import { TradingViewChart, PositionLine } from "@/components/tradingview-chart";
-import { ArrowUp, ArrowDown, Minus, X, Wifi, WifiOff } from "lucide-react";
+import { ArrowUp, ArrowDown, Minus, X, Wifi, WifiOff, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { useQueryClient } from "@tanstack/react-query";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 
 /** Decimal places for a given price level */
 const dp  = (price: number) => (price > 100 ? 2 : 5);
@@ -119,6 +130,37 @@ export default function Terminal() {
         },
       },
     );
+  };
+
+  const [closeAllPending, setCloseAllPending] = useState(false);
+
+  const handleCloseAll = async () => {
+    if (!trades?.length) return;
+    setCloseAllPending(true);
+    let closed = 0;
+    let failed = 0;
+    for (const trade of trades) {
+      await new Promise<void>((resolve) => {
+        closeTrade.mutate(
+          { id: trade.id },
+          {
+            onSuccess: () => { closed++; resolve(); },
+            onError:   () => { failed++; resolve(); },
+          },
+        );
+      });
+    }
+    await queryClient.invalidateQueries({ queryKey: getGetTradesQueryKey() });
+    setCloseAllPending(false);
+    if (failed === 0) {
+      toast({ title: "All Positions Closed", description: `${closed} trade${closed !== 1 ? "s" : ""} closed at market price.` });
+    } else {
+      toast({
+        title: "Partial Close",
+        description: `${closed} closed, ${failed} failed. Please retry the remaining positions.`,
+        variant: "destructive",
+      });
+    }
   };
 
   // Stable ordered watchlist
@@ -517,6 +559,42 @@ export default function Terminal() {
                     }`}>
                       Total {fmtPnl(+totalPnl.toFixed(2))}
                     </span>
+
+                    {/* Close All button + confirmation dialog */}
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <button
+                          disabled={closeAllPending}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-destructive/10 text-destructive border border-destructive/30 text-[11px] font-semibold hover:bg-destructive/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          {closeAllPending ? "Closing…" : "Close All"}
+                        </button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Close all {trades.length} open position{trades.length !== 1 ? "s" : ""}?</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            Every active trade will be closed immediately at the current market price.
+                            {totalPnl !== 0 && (
+                              <span className={`block mt-2 font-semibold font-mono ${totalPnl > 0 ? "text-success" : "text-destructive"}`}>
+                                Current total P&L: {fmtPnl(+totalPnl.toFixed(2))}
+                              </span>
+                            )}
+                            <span className="block mt-1">This action cannot be undone.</span>
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Cancel</AlertDialogCancel>
+                          <AlertDialogAction
+                            onClick={handleCloseAll}
+                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                          >
+                            Yes, close all
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
                   </>
                 );
               })()}
