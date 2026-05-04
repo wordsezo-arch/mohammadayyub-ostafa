@@ -46,7 +46,7 @@ const WATCHLIST = [
 
 router.get("/market/price/:symbol", (req, res) => {
   const params = GetSymbolPriceParams.safeParse(req.params);
-  if (!params.success) return res.status(400).json({ error: "Invalid symbol" });
+  if (!params.success) { res.status(400).json({ error: "Invalid symbol" }); return; }
 
   const item = WATCHLIST.find(w => w.symbol === params.data.symbol.toUpperCase());
   const base = item?.base ?? 1.0;
@@ -70,7 +70,7 @@ router.get("/market/price/:symbol", (req, res) => {
 
 router.get("/market/candles/:symbol", (req, res) => {
   const params = GetCandlesParams.safeParse(req.params);
-  if (!params.success) return res.status(400).json({ error: "Invalid symbol" });
+  if (!params.success) { res.status(400).json({ error: "Invalid symbol" }); return; }
 
   const query = GetCandlesQueryParams.safeParse(req.query);
   const timeframe = query.success ? query.data.timeframe : "H1";

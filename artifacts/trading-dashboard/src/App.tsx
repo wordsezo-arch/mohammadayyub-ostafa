@@ -4,30 +4,52 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Layout } from "@/components/layout";
 import { useEffect } from "react";
+import { useAuth } from "@workspace/replit-auth-web";
 
 import Terminal from "@/pages/terminal";
 import History from "@/pages/history";
 import Summary from "@/pages/summary";
+import LoginPage from "@/pages/login";
 import NotFound from "@/pages/not-found";
 
 const queryClient = new QueryClient();
 
+function AuthGuard({ children }: { children: React.ReactNode }) {
+  const { isLoading, isAuthenticated } = useAuth();
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="flex flex-col items-center gap-4 text-muted-foreground">
+          <div className="h-8 w-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+          <span className="text-sm">Loading…</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) return <LoginPage />;
+
+  return <>{children}</>;
+}
+
 function Router() {
   return (
-    <Layout>
-      <Switch>
-        <Route path="/" component={Terminal} />
-        <Route path="/history" component={History} />
-        <Route path="/summary" component={Summary} />
-        <Route component={NotFound} />
-      </Switch>
-    </Layout>
+    <AuthGuard>
+      <Layout>
+        <Switch>
+          <Route path="/" component={Terminal} />
+          <Route path="/history" component={History} />
+          <Route path="/summary" component={Summary} />
+          <Route component={NotFound} />
+        </Switch>
+      </Layout>
+    </AuthGuard>
   );
 }
 
 function App() {
   useEffect(() => {
-    // Force dark mode for trading dashboard aesthetic
     document.documentElement.classList.add("dark");
   }, []);
 

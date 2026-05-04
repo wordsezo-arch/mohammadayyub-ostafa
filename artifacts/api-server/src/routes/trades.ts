@@ -70,8 +70,9 @@ router.get("/trades", async (req, res) => {
 });
 
 router.post("/trades", async (req, res) => {
+  if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
   const body = OpenTradeBody.safeParse(req.body);
-  if (!body.success) return res.status(400).json({ error: "Invalid request body" });
+  if (!body.success) { res.status(400).json({ error: "Invalid request body" }); return; }
 
   try {
     const { symbol, type, lots, stopLoss, takeProfit } = body.data;
@@ -100,7 +101,7 @@ router.post("/trades", async (req, res) => {
 
 router.post("/trades/:id/close", async (req, res) => {
   const params = CloseTradeParams.safeParse(req.params);
-  if (!params.success) return res.status(400).json({ error: "Invalid trade id" });
+  if (!params.success) { res.status(400).json({ error: "Invalid trade id" }); return; }
 
   try {
     const [existing] = await db
@@ -108,8 +109,8 @@ router.post("/trades/:id/close", async (req, res) => {
       .from(tradesTable)
       .where(eq(tradesTable.id, params.data.id));
 
-    if (!existing) return res.status(404).json({ error: "Trade not found" });
-    if (existing.status !== "open") return res.status(400).json({ error: "Trade already closed" });
+    if (!existing) { res.status(404).json({ error: "Trade not found" }); return; }
+    if (existing.status !== "open") { res.status(400).json({ error: "Trade already closed" }); return; }
 
     const closePrice = getCurrentPrice(existing.symbol);
     const [updated] = await db
