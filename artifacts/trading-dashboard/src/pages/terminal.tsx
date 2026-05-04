@@ -331,21 +331,29 @@ export default function Terminal() {
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
 
-              {/* Bid / Ask */}
+              {/* Bid / Ask — these ARE the trade buttons */}
               {livePrice ? (
                 <div className="grid grid-cols-2 gap-2">
-                  <div className="bg-destructive/10 border border-destructive/30 p-3 rounded-lg flex flex-col items-center">
-                    <span className="text-xs text-muted-foreground uppercase mb-1 tracking-wide">Sell</span>
-                    <span className={`text-base font-mono font-bold text-destructive transition-opacity duration-300 ${flash === "down" ? "opacity-50" : ""}`}>
+                  <button
+                    onClick={() => handleOpenTrade("sell")}
+                    disabled={openTrade.isPending || !livePrice}
+                    className="bg-destructive/10 border border-destructive/30 hover:bg-destructive hover:border-destructive active:scale-95 p-3 rounded-lg flex flex-col items-center transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed group"
+                  >
+                    <span className="text-xs text-muted-foreground group-hover:text-destructive-foreground uppercase mb-1 tracking-wide font-semibold transition-colors">Sell</span>
+                    <span className={`text-base font-mono font-bold text-destructive group-hover:text-destructive-foreground transition-colors ${flash === "down" ? "opacity-50" : ""}`}>
                       {fmt(livePrice.bid)}
                     </span>
-                  </div>
-                  <div className="bg-success/10 border border-success/30 p-3 rounded-lg flex flex-col items-center">
-                    <span className="text-xs text-muted-foreground uppercase mb-1 tracking-wide">Buy</span>
-                    <span className={`text-base font-mono font-bold text-success transition-opacity duration-300 ${flash === "up" ? "opacity-50" : ""}`}>
+                  </button>
+                  <button
+                    onClick={() => handleOpenTrade("buy")}
+                    disabled={openTrade.isPending || !livePrice}
+                    className="bg-success/10 border border-success/30 hover:bg-success hover:border-success active:scale-95 p-3 rounded-lg flex flex-col items-center transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed group"
+                  >
+                    <span className="text-xs text-muted-foreground group-hover:text-success-foreground uppercase mb-1 tracking-wide font-semibold transition-colors">Buy</span>
+                    <span className={`text-base font-mono font-bold text-success group-hover:text-success-foreground transition-colors ${flash === "up" ? "opacity-50" : ""}`}>
                       {fmt(livePrice.ask)}
                     </span>
-                  </div>
+                  </button>
                 </div>
               ) : (
                 <Skeleton className="h-16 w-full rounded-lg" />
@@ -533,19 +541,6 @@ export default function Terminal() {
 
             </div>
 
-            {/* SELL / BUY buttons */}
-            <div className="p-4 border-t border-border grid grid-cols-2 gap-3">
-              <Button
-                className="bg-destructive hover:bg-destructive/90 text-destructive-foreground h-14 text-lg font-bold shadow-lg"
-                onClick={() => handleOpenTrade("sell")}
-                disabled={openTrade.isPending || !livePrice}
-              >SELL</Button>
-              <Button
-                className="bg-success hover:bg-success/90 text-success-foreground h-14 text-lg font-bold shadow-lg"
-                onClick={() => handleOpenTrade("buy")}
-                disabled={openTrade.isPending || !livePrice}
-              >BUY</Button>
-            </div>
           </div>
         </div>
 
