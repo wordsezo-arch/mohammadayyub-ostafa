@@ -6,6 +6,7 @@ import walletRouter from "./wallet";
 import tradesRouter from "./trades";
 import transactionsRouter from "./transactions";
 import adminRouter from "./admin";
+import stripeRouter from "./stripe";
 
 const router: IRouter = Router();
 
@@ -16,5 +17,6 @@ router.use(walletRouter);
 router.use(tradesRouter);
 router.use(transactionsRouter);
 router.use(adminRouter);
+router.use(stripeRouter);
 
 export default router;

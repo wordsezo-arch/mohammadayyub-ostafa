@@ -1,7 +1,9 @@
 import http from "http";
 import { WebSocketServer, WebSocket } from "ws";
+import { runMigrations } from "stripe-replit-sync";
 import app from "./app";
 import { logger } from "./lib/logger";
+import { getStripeSync } from "./stripeClient";
 
 const rawPort = process.env["PORT"];
 
@@ -14,6 +16,27 @@ const port = Number(rawPort);
 if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
+
+// ── Stripe init (non-blocking — server starts even if Stripe not connected) ──
+async function initStripe() {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) return;
+  try {
+    await runMigrations({ databaseUrl, schema: "stripe" });
+    const stripeSync = await getStripeSync();
+    const domain = process.env.REPLIT_DOMAINS?.split(",")[0];
+    if (domain) {
+      await stripeSync.findOrCreateManagedWebhook(`https://${domain}/api/stripe/webhook`);
+    }
+    stripeSync.syncBackfill().catch((err: unknown) =>
+      logger.error({ err }, "Stripe backfill error"),
+    );
+    logger.info("Stripe initialized");
+  } catch (err: unknown) {
+    logger.warn({ err }, "Stripe initialization skipped (integration not yet connected)");
+  }
+}
+void initStripe();
 
 const server = http.createServer(app);
 
