@@ -21,6 +21,8 @@ export default function Terminal() {
   const [activeSymbol, setActiveSymbol] = useState("XAUUSD");
   const [timeframe, setTimeframe]       = useState<Timeframe>("M15");
   const [lots, setLots]                 = useState("0.1");
+  const [sl, setSl]                     = useState("");
+  const [tp, setTp]                     = useState("");
 
   const queryClient = useQueryClient();
   const { toast }   = useToast();
@@ -62,11 +64,13 @@ export default function Terminal() {
   const closeTrade = useCloseTrade();
 
   const handleOpenTrade = (type: "buy" | "sell") => {
+    const slN = sl ? parseFloat(sl) : undefined;
+    const tpN = tp ? parseFloat(tp) : undefined;
     openTrade.mutate(
-      { data: { symbol: activeSymbol, type, lots: parseFloat(lots) } },
+      { data: { symbol: activeSymbol, type, lots: parseFloat(lots), stopLoss: slN, takeProfit: tpN } },
       {
         onSuccess: () => {
-          toast({ title: "Trade Opened", description: `${type.toUpperCase()} ${activeSymbol} opened` });
+          toast({ title: "Trade Opened", description: `${type.toUpperCase()} ${activeSymbol} opened${slN ? ` · SL ${slN}` : ""}${tpN ? ` · TP ${tpN}` : ""}` });
           queryClient.invalidateQueries({ queryKey: getGetTradesQueryKey() });
         },
         onError: (err: any) => {
@@ -96,6 +100,43 @@ export default function Terminal() {
   );
 
   const decimals = (bid: number) => bid > 100 ? 2 : 5;
+
+  // ── Contract size per symbol ────────────────────────────────────────────
+  const contractSize = useMemo(() => {
+    if (activeSymbol === "BTCUSD") return 1;
+    if (activeSymbol === "XAUUSD" || activeSymbol === "XAGUSD") return 100;
+    return 100000;
+  }, [activeSymbol]);
+
+  // ── Quick-set offsets per symbol (absolute price units) ─────────────────
+  const quickOffsets = useMemo(() => {
+    if (activeSymbol === "XAUUSD") return [5, 10, 20];
+    if (activeSymbol === "XAGUSD") return [0.1, 0.25, 0.5];
+    if (activeSymbol === "USDJPY") return [0.1, 0.25, 0.5];
+    if (activeSymbol === "BTCUSD") return [100, 250, 500];
+    return [0.0005, 0.001, 0.002];
+  }, [activeSymbol]);
+
+  // ── Risk/Reward calculator ───────────────────────────────────────────────
+  const rr = useMemo(() => {
+    const lotsN  = parseFloat(lots  || "0");
+    const slN    = parseFloat(sl    || "0");
+    const tpN    = parseFloat(tp    || "0");
+    const entry  = livePrice?.ask ?? livePrice?.bid ?? 0;
+    if (!entry || !lotsN || !slN || !tpN) return null;
+
+    const calc = (type: "buy" | "sell") => {
+      const risk   = type === "buy" ? entry - slN : slN - entry;
+      const reward = type === "buy" ? tpN - entry : entry - tpN;
+      if (risk <= 0 || reward <= 0) return null;
+      const risk$   = +(risk   * lotsN * contractSize).toFixed(2);
+      const reward$ = +(reward * lotsN * contractSize).toFixed(2);
+      const ratio   = +(reward / risk).toFixed(2);
+      return { risk$, reward$, ratio };
+    };
+
+    return { buy: calc("buy"), sell: calc("sell") };
+  }, [sl, tp, lots, livePrice, contractSize]);
 
   return (
     <div className="flex flex-col lg:flex-row h-full">
@@ -245,71 +286,229 @@ export default function Terminal() {
           </div>
 
           {/* Order Panel */}
-          <div className="w-full xl:w-80 flex-shrink-0 border-l border-border bg-card flex flex-col p-4">
-            <h3 className="font-semibold mb-4 text-lg">New Order</h3>
+          <div className="w-full xl:w-80 flex-shrink-0 border-l border-border bg-card flex flex-col">
+            <div className="p-4 border-b border-border">
+              <h3 className="font-semibold text-lg">New Order</h3>
+            </div>
 
-            {livePrice ? (
-              <div className="grid grid-cols-2 gap-3 mb-6">
-                <div className="bg-destructive/10 border border-destructive/30 p-3 rounded-lg flex flex-col items-center">
-                  <span className="text-xs text-muted-foreground uppercase mb-1 tracking-wide">Sell</span>
-                  <span className={`text-lg font-mono font-bold text-destructive transition-opacity duration-300 ${flash === "down" ? "opacity-60" : ""}`}>
-                    {livePrice.bid.toFixed(decimals(livePrice.bid))}
-                  </span>
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+
+              {/* Bid / Ask prices */}
+              {livePrice ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="bg-destructive/10 border border-destructive/30 p-3 rounded-lg flex flex-col items-center">
+                    <span className="text-xs text-muted-foreground uppercase mb-1 tracking-wide">Sell</span>
+                    <span className={`text-base font-mono font-bold text-destructive transition-opacity duration-300 ${flash === "down" ? "opacity-50" : ""}`}>
+                      {livePrice.bid.toFixed(decimals(livePrice.bid))}
+                    </span>
+                  </div>
+                  <div className="bg-success/10 border border-success/30 p-3 rounded-lg flex flex-col items-center">
+                    <span className="text-xs text-muted-foreground uppercase mb-1 tracking-wide">Buy</span>
+                    <span className={`text-base font-mono font-bold text-success transition-opacity duration-300 ${flash === "up" ? "opacity-50" : ""}`}>
+                      {livePrice.ask.toFixed(decimals(livePrice.ask))}
+                    </span>
+                  </div>
                 </div>
-                <div className="bg-success/10 border border-success/30 p-3 rounded-lg flex flex-col items-center">
-                  <span className="text-xs text-muted-foreground uppercase mb-1 tracking-wide">Buy</span>
-                  <span className={`text-lg font-mono font-bold text-success transition-opacity duration-300 ${flash === "up" ? "opacity-60" : ""}`}>
-                    {livePrice.ask.toFixed(decimals(livePrice.ask))}
-                  </span>
+              ) : (
+                <Skeleton className="h-16 w-full rounded-lg" />
+              )}
+
+              {/* Spread */}
+              {livePrice && (
+                <div className="text-center text-xs text-muted-foreground">
+                  Spread: <span className="font-mono text-foreground">{livePrice.spread.toFixed(decimals(livePrice.bid))}</span>
                 </div>
-              </div>
-            ) : (
-              <Skeleton className="h-20 w-full mb-6 rounded-lg" />
-            )}
+              )}
 
-            {/* Spread indicator */}
-            {livePrice && (
-              <div className="text-center text-xs text-muted-foreground mb-4">
-                Spread: <span className="font-mono text-foreground">{livePrice.spread.toFixed(decimals(livePrice.bid))}</span>
-              </div>
-            )}
-
-            <div className="space-y-4 mb-6 flex-1">
-              <div className="space-y-2">
-                <Label>Volume (Lots)</Label>
+              {/* Volume */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Volume (Lots)</Label>
                 <div className="flex items-center gap-2">
-                  <Button variant="outline" size="icon"
+                  <Button variant="outline" size="icon" className="h-9 w-9 shrink-0"
                     onClick={() => setLots(Math.max(0.01, parseFloat(lots) - 0.01).toFixed(2))}>−</Button>
                   <Input
                     type="number" step="0.01" value={lots}
                     onChange={(e) => setLots(e.target.value)}
-                    className="text-center font-mono text-lg"
+                    className="text-center font-mono"
                   />
-                  <Button variant="outline" size="icon"
+                  <Button variant="outline" size="icon" className="h-9 w-9 shrink-0"
                     onClick={() => setLots((parseFloat(lots) + 0.01).toFixed(2))}>+</Button>
                 </div>
               </div>
 
-              {/* Est. margin */}
-              {livePrice && (
-                <div className="text-xs text-muted-foreground space-y-1 bg-muted/50 rounded-lg p-3">
-                  <div className="flex justify-between">
-                    <span>Est. margin</span>
-                    <span className="font-mono text-foreground">
-                      ${((livePrice.bid * parseFloat(lots || "0") * (activeSymbol === "XAUUSD" ? 100 : 100000)) / 500).toFixed(2)}
-                    </span>
+              {/* Stop Loss */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Stop Loss</Label>
+                  {sl && (
+                    <button onClick={() => setSl("")} className="text-xs text-muted-foreground hover:text-foreground">Clear</button>
+                  )}
+                </div>
+                <Input
+                  type="number"
+                  step="any"
+                  placeholder={livePrice ? `e.g. ${(livePrice.bid - quickOffsets[1]).toFixed(decimals(livePrice.bid))}` : "Price"}
+                  value={sl}
+                  onChange={(e) => setSl(e.target.value)}
+                  className="font-mono text-destructive placeholder:text-muted-foreground/50"
+                />
+                {/* Quick-set SL */}
+                {livePrice && (
+                  <div className="flex gap-1 flex-wrap">
+                    {quickOffsets.map((offset) => (
+                      <div key={offset} className="flex gap-1">
+                        <button
+                          onClick={() => setSl((livePrice.bid - offset).toFixed(decimals(livePrice.bid)))}
+                          className="text-xs px-2 py-1 rounded bg-destructive/10 text-destructive hover:bg-destructive/20 transition-colors font-mono"
+                        >
+                          −{offset}
+                        </button>
+                        <button
+                          onClick={() => setSl((livePrice.ask + offset).toFixed(decimals(livePrice.ask)))}
+                          className="text-xs px-2 py-1 rounded bg-destructive/10 text-destructive hover:bg-destructive/20 transition-colors font-mono"
+                        >
+                          +{offset}
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                  <div className="flex justify-between">
-                    <span>Contract size</span>
-                    <span className="font-mono text-foreground">
-                      {activeSymbol === "XAUUSD" || activeSymbol === "XAGUSD" ? "100 oz" : "100,000"}
-                    </span>
+                )}
+              </div>
+
+              {/* Take Profit */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Take Profit</Label>
+                  {tp && (
+                    <button onClick={() => setTp("")} className="text-xs text-muted-foreground hover:text-foreground">Clear</button>
+                  )}
+                </div>
+                <Input
+                  type="number"
+                  step="any"
+                  placeholder={livePrice ? `e.g. ${(livePrice.ask + quickOffsets[1]).toFixed(decimals(livePrice.ask))}` : "Price"}
+                  value={tp}
+                  onChange={(e) => setTp(e.target.value)}
+                  className="font-mono text-success placeholder:text-muted-foreground/50"
+                />
+                {/* Quick-set TP */}
+                {livePrice && (
+                  <div className="flex gap-1 flex-wrap">
+                    {quickOffsets.map((offset) => (
+                      <div key={offset} className="flex gap-1">
+                        <button
+                          onClick={() => setTp((livePrice.bid - offset).toFixed(decimals(livePrice.bid)))}
+                          className="text-xs px-2 py-1 rounded bg-success/10 text-success hover:bg-success/20 transition-colors font-mono"
+                        >
+                          −{offset}
+                        </button>
+                        <button
+                          onClick={() => setTp((livePrice.ask + offset).toFixed(decimals(livePrice.ask)))}
+                          className="text-xs px-2 py-1 rounded bg-success/10 text-success hover:bg-success/20 transition-colors font-mono"
+                        >
+                          +{offset}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Risk / Reward panel */}
+              {rr ? (
+                <div className="rounded-lg border border-border overflow-hidden">
+                  <div className="bg-muted/50 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Risk / Reward Preview
+                  </div>
+                  <div className="divide-y divide-border">
+                    {/* BUY side */}
+                    <div className={`p-3 space-y-1.5 ${!rr.buy ? "opacity-40" : ""}`}>
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-success">BUY</span>
+                        {rr.buy ? (
+                          <span className={`text-xs font-bold px-2 py-0.5 rounded font-mono ${
+                            rr.buy.ratio >= 2 ? "bg-success/20 text-success"
+                            : rr.buy.ratio >= 1 ? "bg-yellow-500/20 text-yellow-400"
+                            : "bg-destructive/20 text-destructive"
+                          }`}>
+                            R:R {rr.buy.ratio}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground italic">Invalid levels</span>
+                        )}
+                      </div>
+                      {rr.buy && (
+                        <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                          <div className="bg-destructive/10 rounded p-2 text-center">
+                            <div className="text-muted-foreground mb-0.5">Risk</div>
+                            <div className="text-destructive font-bold">−${rr.buy.risk$}</div>
+                          </div>
+                          <div className="bg-success/10 rounded p-2 text-center">
+                            <div className="text-muted-foreground mb-0.5">Reward</div>
+                            <div className="text-success font-bold">+${rr.buy.reward$}</div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                    {/* SELL side */}
+                    <div className={`p-3 space-y-1.5 ${!rr.sell ? "opacity-40" : ""}`}>
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-destructive">SELL</span>
+                        {rr.sell ? (
+                          <span className={`text-xs font-bold px-2 py-0.5 rounded font-mono ${
+                            rr.sell.ratio >= 2 ? "bg-success/20 text-success"
+                            : rr.sell.ratio >= 1 ? "bg-yellow-500/20 text-yellow-400"
+                            : "bg-destructive/20 text-destructive"
+                          }`}>
+                            R:R {rr.sell.ratio}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground italic">Invalid levels</span>
+                        )}
+                      </div>
+                      {rr.sell && (
+                        <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                          <div className="bg-destructive/10 rounded p-2 text-center">
+                            <div className="text-muted-foreground mb-0.5">Risk</div>
+                            <div className="text-destructive font-bold">−${rr.sell.risk$}</div>
+                          </div>
+                          <div className="bg-success/10 rounded p-2 text-center">
+                            <div className="text-muted-foreground mb-0.5">Reward</div>
+                            <div className="text-success font-bold">+${rr.sell.reward$}</div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
+              ) : (
+                /* Margin info when no SL/TP set */
+                livePrice && (
+                  <div className="text-xs text-muted-foreground space-y-1.5 bg-muted/50 rounded-lg p-3">
+                    <div className="flex justify-between">
+                      <span>Est. margin</span>
+                      <span className="font-mono text-foreground">
+                        ${((livePrice.bid * parseFloat(lots || "0") * contractSize) / 500).toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Contract size</span>
+                      <span className="font-mono text-foreground">
+                        {activeSymbol === "XAUUSD" || activeSymbol === "XAGUSD" ? "100 oz"
+                          : activeSymbol === "BTCUSD" ? "1 BTC" : "100,000"}
+                      </span>
+                    </div>
+                    <p className="text-muted-foreground/60 pt-1 border-t border-border">
+                      Set SL &amp; TP above to see risk/reward preview.
+                    </p>
+                  </div>
+                )
               )}
+
             </div>
 
-            <div className="grid grid-cols-2 gap-3 mt-auto">
+            {/* SELL / BUY buttons — always visible at bottom */}
+            <div className="p-4 border-t border-border grid grid-cols-2 gap-3">
               <Button
                 className="bg-destructive hover:bg-destructive/90 text-destructive-foreground h-14 text-lg font-bold shadow-lg"
                 onClick={() => handleOpenTrade("sell")}
