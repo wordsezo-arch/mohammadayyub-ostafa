@@ -637,14 +637,14 @@ export default function Terminal() {
                           {livePnl > 0 ? "+" : ""}{livePnl.toFixed(2)}
                         </td>
                         <td className="px-4 py-2.5 text-right">
-                          <Button
-                            variant="ghost" size="icon"
-                            className="h-7 w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 opacity-0 group-hover:opacity-100 transition-opacity"
+                          <button
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-destructive/10 text-destructive border border-destructive/30 text-[11px] font-semibold hover:bg-destructive/20 disabled:opacity-40 transition-colors"
                             onClick={() => handleCloseTrade(trade.id)}
                             disabled={closeTrade.isPending}
                           >
-                            <X className="h-3.5 w-3.5" />
-                          </Button>
+                            <X className="h-3 w-3" />
+                            Close
+                          </button>
                         </td>
                       </tr>
                     );
