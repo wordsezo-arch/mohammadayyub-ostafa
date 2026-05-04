@@ -16,6 +16,10 @@ import { useQueryClient } from "@tanstack/react-query";
 const dp  = (price: number) => (price > 100 ? 2 : 5);
 const fmt = (price: number) => price.toFixed(dp(price));
 
+/** Format a USD P&L value: +$42.58 / -$12.34 / $0.00 */
+const fmtPnl = (v: number) =>
+  `${v > 0 ? "+" : v < 0 ? "-" : ""}$${Math.abs(v).toFixed(2)}`;
+
 // Watchlist display order — must match SYMBOLS in api-server/src/index.ts
 const ORDER = ["XAUUSD", "BTCUSD", "EURUSD", "GBPUSD", "ETHUSD", "US30"];
 
@@ -490,11 +494,33 @@ export default function Terminal() {
             <span className="font-semibold text-sm uppercase tracking-wider text-muted-foreground">
               Open Positions
             </span>
-            {trades && trades.length > 0 && (
-              <span className="text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
-                {trades.length} open
-              </span>
-            )}
+            <div className="flex items-center gap-3">
+              {trades && trades.length > 0 && (() => {
+                const totalPnl = trades.reduce((sum, trade) => {
+                  const wsPrice = prices[trade.symbol];
+                  const cur = wsPrice?.bid ?? trade.currentPrice ?? null;
+                  const cs  = contractSizeFor(trade.symbol);
+                  const pnl = cur != null
+                    ? +((trade.type === "buy" ? cur - trade.openPrice : trade.openPrice - cur) * trade.lots * cs).toFixed(2)
+                    : (trade.pnl ?? 0);
+                  return sum + pnl;
+                }, 0);
+                return (
+                  <>
+                    <span className="text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
+                      {trades.length} open
+                    </span>
+                    <span className={`text-xs font-mono font-bold px-2 py-0.5 rounded-full ${
+                      totalPnl > 0 ? "bg-success/15 text-success"
+                      : totalPnl < 0 ? "bg-destructive/15 text-destructive"
+                      : "bg-muted text-muted-foreground"
+                    }`}>
+                      Total {fmtPnl(+totalPnl.toFixed(2))}
+                    </span>
+                  </>
+                );
+              })()}
+            </div>
           </div>
           <div className="flex-1 overflow-auto">
             <table className="w-full text-sm text-left">
@@ -569,7 +595,7 @@ export default function Terminal() {
                             : "text-muted-foreground"
                           }`}
                         >
-                          {livePnl > 0 ? "+" : ""}{livePnl.toFixed(2)}
+                          {fmtPnl(livePnl)}
                         </td>
                         <td className="px-4 py-2.5 text-right">
                           <button

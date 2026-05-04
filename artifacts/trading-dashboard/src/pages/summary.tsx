@@ -46,7 +46,7 @@ export default function Summary() {
           </CardHeader>
           <CardContent>
             <div className={`text-3xl font-bold font-mono ${summary.totalPnl >= 0 ? "text-success" : "text-destructive"}`}>
-              {summary.totalPnl >= 0 ? "+" : ""}{summary.totalPnl.toFixed(2)}
+              {summary.totalPnl > 0 ? "+" : summary.totalPnl < 0 ? "-" : ""}${Math.abs(summary.totalPnl).toFixed(2)}
             </div>
             <p className="text-xs text-muted-foreground mt-1">Net profit/loss</p>
           </CardContent>
@@ -69,7 +69,7 @@ export default function Summary() {
             <TrendingUp className="h-4 w-4 text-success" />
           </CardHeader>
           <CardContent>
-            <div className="text-3xl font-bold font-mono text-success">+{summary.bestTrade.toFixed(2)}</div>
+            <div className="text-3xl font-bold font-mono text-success">+${summary.bestTrade.toFixed(2)}</div>
             <p className="text-xs text-muted-foreground mt-1">Highest profit single trade</p>
           </CardContent>
         </Card>
@@ -80,7 +80,7 @@ export default function Summary() {
             <TrendingDown className="h-4 w-4 text-destructive" />
           </CardHeader>
           <CardContent>
-            <div className="text-3xl font-bold font-mono text-destructive">{summary.worstTrade.toFixed(2)}</div>
+            <div className="text-3xl font-bold font-mono text-destructive">-${Math.abs(summary.worstTrade).toFixed(2)}</div>
             <p className="text-xs text-muted-foreground mt-1">Largest loss single trade</p>
           </CardContent>
         </Card>
@@ -138,7 +138,7 @@ export default function Summary() {
                 </div>
               </div>
               <div className={`text-xl font-bold font-mono ${summary.averagePnl >= 0 ? "text-success" : "text-destructive"}`}>
-                {summary.averagePnl >= 0 ? "+" : ""}{summary.averagePnl.toFixed(2)}
+                {summary.averagePnl > 0 ? "+" : summary.averagePnl < 0 ? "-" : ""}${Math.abs(summary.averagePnl).toFixed(2)}
               </div>
             </div>
 

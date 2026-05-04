@@ -153,7 +153,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 </div>
 
                 {/* Floating P&L — always visible */}
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 bg-muted/60 border border-border rounded-md px-3 py-1.5">
                   <span className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wide hidden sm:inline">P&L</span>
                   <span
                     className={`font-mono font-bold text-sm ${
@@ -164,8 +164,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
                         : "text-muted-foreground"
                     }`}
                   >
-                    {wallet.floatingPnl > 0 ? "+" : ""}
-                    {wallet.floatingPnl.toFixed(2)}
+                    {wallet.floatingPnl > 0 ? "+" : wallet.floatingPnl < 0 ? "-" : ""}
+                    ${Math.abs(wallet.floatingPnl).toFixed(2)}
                   </span>
                 </div>
               </>

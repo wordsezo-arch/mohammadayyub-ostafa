@@ -71,12 +71,12 @@ export default function History() {
                       <td className={`px-4 py-3 font-mono text-right ${
                         trade.pnl > 0 ? "text-success" : trade.pnl < 0 ? "text-destructive" : "text-muted-foreground"
                       }`}>
-                        {trade.pnl > 0 ? "+" : ""}{trade.pnl.toFixed(2)}
+                        {trade.pnl > 0 ? "+" : trade.pnl < 0 ? "-" : ""}${Math.abs(trade.pnl).toFixed(2)}
                       </td>
                       <td className={`px-4 py-3 font-mono font-bold text-right ${
                         netPnl > 0 ? "text-success" : netPnl < 0 ? "text-destructive" : "text-muted-foreground"
                       }`}>
-                        {netPnl > 0 ? "+" : ""}{netPnl.toFixed(2)}
+                        {netPnl > 0 ? "+" : netPnl < 0 ? "-" : ""}${Math.abs(netPnl).toFixed(2)}
                       </td>
                     </tr>
                   );
