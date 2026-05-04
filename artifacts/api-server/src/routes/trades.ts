@@ -78,7 +78,7 @@ router.post("/trades", async (req, res) => {
     const { symbol, type, lots, stopLoss, takeProfit } = body.data;
     const currentPrice = getCurrentPrice(symbol);
     const openPrice = type === "buy" ? currentPrice : currentPrice;
-    const commission = +(lots * 7).toFixed(2);
+    const commission = 1.00; // Fixed $1 commission per trade
 
     const [trade] = await db.insert(tradesTable).values({
       symbol,

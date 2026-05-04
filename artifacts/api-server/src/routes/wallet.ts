@@ -1,13 +1,19 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { tradesTable } from "@workspace/db";
-import { eq, sum, and } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 const router = Router();
 
 const INITIAL_BALANCE = 10000.00;
 const LEVERAGE = "1:500";
 const ACCOUNT_NUMBER = "8472931";
+
+function contractSize(symbol: string): number {
+  if (symbol === "BTCUSD") return 1;
+  if (symbol === "XAUUSD" || symbol === "XAGUSD") return 100;
+  return 100000; // forex
+}
 
 router.get("/wallet", async (req, res) => {
   try {
@@ -16,42 +22,43 @@ router.get("/wallet", async (req, res) => {
       .from(tradesTable)
       .where(eq(tradesTable.status, "open"));
 
-    const BASE_XAUUSD = 3320.50;
-
-    let floatingPnl = 0;
-    let margin = 0;
-
-    for (const trade of openTrades) {
-      const lots = parseFloat(trade.lots as string);
-      const openPrice = parseFloat(trade.openPrice as string);
-      const contractSize = trade.symbol === "XAUUSD" ? 100 : 100000;
-      const currentPrice = BASE_XAUUSD + (Math.random() - 0.5) * 2;
-      const priceDiff = trade.type === "buy"
-        ? currentPrice - openPrice
-        : openPrice - currentPrice;
-      floatingPnl += priceDiff * lots * contractSize;
-      margin += (lots * contractSize * openPrice) / 500;
-    }
-
-    const closedResult = await db
+    const closedTrades = await db
       .select()
       .from(tradesTable)
       .where(eq(tradesTable.status, "closed"));
 
+    // Commission is charged upfront on every trade (open or closed)
+    let totalCommissions = 0;
+    let floatingPnl = 0;
+    let margin = 0;
+
+    for (const t of openTrades) {
+      const lots = parseFloat(t.lots as string);
+      const openPrice = parseFloat(t.openPrice as string);
+      const cs = contractSize(t.symbol);
+      // Simulate current price with small random walk around open price
+      const currentPrice = +(openPrice + openPrice * 0.001 * (Math.random() - 0.5)).toFixed(5);
+      const priceDiff = t.type === "buy" ? currentPrice - openPrice : openPrice - currentPrice;
+      floatingPnl += priceDiff * lots * cs;
+      margin += (lots * cs * openPrice) / 500;
+      totalCommissions += parseFloat(t.commission as string ?? "0");
+    }
+
     let realizedPnl = 0;
-    for (const t of closedResult) {
-      realizedPnl += parseFloat(t.swap as string ?? "0") + parseFloat(t.commission as string ?? "0");
+    for (const t of closedTrades) {
+      totalCommissions += parseFloat(t.commission as string ?? "0");
       if (t.closePrice && t.openPrice) {
         const lots = parseFloat(t.lots as string);
-        const contractSize = t.symbol === "XAUUSD" ? 100 : 100000;
+        const cs = contractSize(t.symbol);
         const priceDiff = t.type === "buy"
           ? parseFloat(t.closePrice as string) - parseFloat(t.openPrice as string)
           : parseFloat(t.openPrice as string) - parseFloat(t.closePrice as string);
-        realizedPnl += priceDiff * lots * contractSize;
+        realizedPnl += priceDiff * lots * cs;
       }
     }
 
-    const balance = +(INITIAL_BALANCE + realizedPnl).toFixed(2);
+    // Balance = starting capital + realized gains/losses - all commissions paid
+    const balance = +(INITIAL_BALANCE + realizedPnl - totalCommissions).toFixed(2);
     const equity = +(balance + floatingPnl).toFixed(2);
     const freeMargin = +(equity - margin).toFixed(2);
     const marginLevel = margin > 0 ? +((equity / margin) * 100).toFixed(2) : 0;
