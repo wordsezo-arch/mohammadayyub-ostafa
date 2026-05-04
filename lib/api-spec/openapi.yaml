@@ -1,22 +1,26 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Trading Platform API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: market
+    description: Market data
+  - name: wallet
+    description: Wallet and account
+  - name: trades
+    description: Trading operations
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +28,171 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /market/price/{symbol}:
+    get:
+      operationId: getSymbolPrice
+      tags: [market]
+      summary: Get current price for a symbol
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Current price
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SymbolPrice"
+
+  /market/candles/{symbol}:
+    get:
+      operationId: getCandles
+      tags: [market]
+      summary: Get OHLCV candle data for a symbol
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: timeframe
+          in: query
+          schema:
+            type: string
+            enum: [M1, M5, M15, M30, H1, H4, D1]
+            default: H1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 100
+      responses:
+        "200":
+          description: Candle data
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Candle"
+
+  /market/watchlist:
+    get:
+      operationId: getWatchlist
+      tags: [market]
+      summary: Get market watchlist with prices
+      responses:
+        "200":
+          description: Watchlist instruments
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WatchlistItem"
+
+  /wallet:
+    get:
+      operationId: getWallet
+      tags: [wallet]
+      summary: Get account wallet and balance info
+      responses:
+        "200":
+          description: Wallet info
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Wallet"
+
+  /trades:
+    get:
+      operationId: getTrades
+      tags: [trades]
+      summary: Get open trades/positions
+      responses:
+        "200":
+          description: Open trades
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Trade"
+    post:
+      operationId: openTrade
+      tags: [trades]
+      summary: Open a new trade
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpenTradeBody"
+      responses:
+        "201":
+          description: Trade opened
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Trade"
+
+  /trades/{id}/close:
+    post:
+      operationId: closeTrade
+      tags: [trades]
+      summary: Close an open trade
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Trade closed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Trade"
+
+  /trades/history:
+    get:
+      operationId: getTradeHistory
+      tags: [trades]
+      summary: Get closed trade history
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: Trade history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Trade"
+
+  /trades/summary:
+    get:
+      operationId: getTradeSummary
+      tags: [trades]
+      summary: Get trading performance summary
+      responses:
+        "200":
+          description: Trading summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TradeSummary"
+
 components:
   schemas:
     HealthStatus:
@@ -31,6 +200,166 @@ components:
       properties:
         status:
           type: string
-      required:
-        - status
+      required: [status]
 
+    SymbolPrice:
+      type: object
+      properties:
+        symbol:
+          type: string
+        bid:
+          type: number
+        ask:
+          type: number
+        spread:
+          type: number
+        change:
+          type: number
+        changePct:
+          type: number
+        high:
+          type: number
+        low:
+          type: number
+        timestamp:
+          type: string
+      required: [symbol, bid, ask, spread, change, changePct, high, low, timestamp]
+
+    Candle:
+      type: object
+      properties:
+        time:
+          type: string
+        open:
+          type: number
+        high:
+          type: number
+        low:
+          type: number
+        close:
+          type: number
+        volume:
+          type: number
+      required: [time, open, high, low, close, volume]
+
+    WatchlistItem:
+      type: object
+      properties:
+        symbol:
+          type: string
+        name:
+          type: string
+        bid:
+          type: number
+        ask:
+          type: number
+        changePct:
+          type: number
+        trending:
+          type: string
+          enum: [up, down, flat]
+      required: [symbol, name, bid, ask, changePct, trending]
+
+    Wallet:
+      type: object
+      properties:
+        balance:
+          type: number
+        equity:
+          type: number
+        margin:
+          type: number
+        freeMargin:
+          type: number
+        marginLevel:
+          type: number
+        floatingPnl:
+          type: number
+        currency:
+          type: string
+        accountNumber:
+          type: string
+        leverage:
+          type: string
+      required: [balance, equity, margin, freeMargin, marginLevel, floatingPnl, currency, accountNumber, leverage]
+
+    Trade:
+      type: object
+      properties:
+        id:
+          type: integer
+        symbol:
+          type: string
+        type:
+          type: string
+          enum: [buy, sell]
+        lots:
+          type: number
+        openPrice:
+          type: number
+        closePrice:
+          type: number
+          nullable: true
+        currentPrice:
+          type: number
+          nullable: true
+        stopLoss:
+          type: number
+          nullable: true
+        takeProfit:
+          type: number
+          nullable: true
+        pnl:
+          type: number
+        swap:
+          type: number
+        commission:
+          type: number
+        status:
+          type: string
+          enum: [open, closed]
+        openedAt:
+          type: string
+        closedAt:
+          type: string
+          nullable: true
+      required: [id, symbol, type, lots, openPrice, pnl, swap, commission, status, openedAt]
+
+    OpenTradeBody:
+      type: object
+      properties:
+        symbol:
+          type: string
+        type:
+          type: string
+          enum: [buy, sell]
+        lots:
+          type: number
+        stopLoss:
+          type: number
+          nullable: true
+        takeProfit:
+          type: number
+          nullable: true
+      required: [symbol, type, lots]
+
+    TradeSummary:
+      type: object
+      properties:
+        totalTrades:
+          type: integer
+        winningTrades:
+          type: integer
+        losingTrades:
+          type: integer
+        winRate:
+          type: number
+        totalPnl:
+          type: number
+        bestTrade:
+          type: number
+        worstTrade:
+          type: number
+        averagePnl:
+          type: number
+      required: [totalTrades, winningTrades, losingTrades, winRate, totalPnl, bestTrade, worstTrade, averagePnl]
