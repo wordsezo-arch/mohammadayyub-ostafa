@@ -139,18 +139,24 @@ export function Layout({ children }: { children: React.ReactNode }) {
               </div>
             ) : (
               <>
-                <div className="hidden sm:flex flex-col items-end">
-                  <span className="text-[10px] text-muted-foreground uppercase font-semibold">Balance</span>
-                  <span className="font-mono">${wallet.balance.toFixed(2)}</span>
+                {/* Balance — always visible on all screen sizes */}
+                <div className="flex items-center gap-1.5 bg-muted/60 border border-border rounded-md px-3 py-1.5">
+                  <span className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wide hidden xs:inline">Balance</span>
+                  <span className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wide xs:hidden">Bal</span>
+                  <span className="font-mono font-semibold text-sm text-foreground">${wallet.balance.toFixed(2)}</span>
                 </div>
+
+                {/* Equity — hidden on small screens */}
                 <div className="hidden md:flex flex-col items-end">
                   <span className="text-[10px] text-muted-foreground uppercase font-semibold">Equity</span>
                   <span className="font-mono">${wallet.equity.toFixed(2)}</span>
                 </div>
-                <div className="flex flex-col items-end">
-                  <span className="text-[10px] text-muted-foreground uppercase font-semibold">P&L</span>
+
+                {/* Floating P&L — always visible */}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wide hidden sm:inline">P&L</span>
                   <span
-                    className={`font-mono font-bold ${
+                    className={`font-mono font-bold text-sm ${
                       wallet.floatingPnl > 0
                         ? "text-success"
                         : wallet.floatingPnl < 0
