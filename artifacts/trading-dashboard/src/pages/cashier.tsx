@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { Copy, CheckCheck, Wallet, CreditCard, Bitcoin, ArrowDownCircle, ArrowUpCircle, Clock, CheckCircle, XCircle, AlertCircle, Upload, ImageIcon, X, Info } from "lucide-react";
+// CreditCard kept for MethodLabel (history may show legacy card transactions)
 import { useGetTransactions, getGetTransactionsQueryKey } from "@workspace/api-client-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
@@ -11,7 +12,6 @@ const MIN_DEPOSIT = 10;
 const MIN_WITHDRAW = 10;
 
 type Tab = "deposit" | "withdraw" | "history";
-type DepositMethod = "crypto_trc20" | "card_visa" | "card_mastercard";
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
 function StatusBadge({ status }: { status: string }) {
@@ -112,7 +112,6 @@ function ScreenshotPicker({ value, onChange }: { value: string | null; onChange:
 
 // ── Deposit Tab ───────────────────────────────────────────────────────────────
 function DepositTab() {
-  const [method, setMethod] = useState<DepositMethod>("crypto_trc20");
   const [amount, setAmount] = useState("");
   const [screenshot, setScreenshot] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -122,163 +121,87 @@ function DepositTab() {
   const parsedAmount = parseFloat(amount) || 0;
   const isValidAmount = parsedAmount >= MIN_DEPOSIT;
 
-  const submitDeposit = async (body: Record<string, unknown>) => {
+  const handleDeposit = async () => {
+    if (!isValidAmount) { toast({ title: "Invalid amount", description: `Min $${MIN_DEPOSIT} USDT.`, variant: "destructive" }); return; }
+    if (!screenshot) { toast({ title: "Screenshot required", description: "Attach a payment screenshot.", variant: "destructive" }); return; }
     setSubmitting(true);
     try {
       const res = await fetch("/api/transactions/deposit", {
         method: "POST", credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ method: "crypto_trc20", amount: parsedAmount, address: DEPOSIT_ADDRESS, screenshotUrl: screenshot, note: "Manual USDT TRC20 deposit" }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Failed");
-      return data;
+      toast({ title: "Deposit Submitted", description: `$${parsedAmount.toFixed(2)} USDT pending — you'll receive $${(parsedAmount - TX_FEE).toFixed(2)} after the $${TX_FEE} fee once approved.` });
+      qc.invalidateQueries({ queryKey: getGetTransactionsQueryKey() });
+      setAmount(""); setScreenshot(null);
+    } catch (e: unknown) {
+      toast({ title: "Error", description: (e as Error).message, variant: "destructive" });
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleCryptoDeposit = async () => {
-    if (!isValidAmount) { toast({ title: "Invalid amount", description: `Min $${MIN_DEPOSIT} USDT.`, variant: "destructive" }); return; }
-    if (!screenshot) { toast({ title: "Screenshot required", description: "Attach a payment screenshot.", variant: "destructive" }); return; }
-    try {
-      await submitDeposit({ method: "crypto_trc20", amount: parsedAmount, address: DEPOSIT_ADDRESS, screenshotUrl: screenshot, note: "Manual USDT TRC20 deposit" });
-      toast({ title: "Deposit Submitted", description: `$${parsedAmount.toFixed(2)} USDT pending. You'll receive $${(parsedAmount - TX_FEE).toFixed(2)} after the $${TX_FEE} fee once approved.` });
-      qc.invalidateQueries({ queryKey: getGetTransactionsQueryKey() });
-      setAmount(""); setScreenshot(null);
-    } catch (e: unknown) {
-      toast({ title: "Error", description: (e as Error).message, variant: "destructive" });
-    }
-  };
-
-  const handleCardDeposit = async () => {
-    if (!isValidAmount) { toast({ title: "Invalid amount", description: `Min $${MIN_DEPOSIT}.`, variant: "destructive" }); return; }
-    try {
-      await submitDeposit({ method, amount: parsedAmount, note: `Manual ${method === "card_visa" ? "Visa" : "Mastercard"} deposit` });
-      toast({ title: "Deposit Requested", description: `$${parsedAmount.toFixed(2)} deposit submitted. You'll receive $${(parsedAmount - TX_FEE).toFixed(2)} after the $${TX_FEE} fee once approved.` });
-      qc.invalidateQueries({ queryKey: getGetTransactionsQueryKey() });
-      setAmount("");
-    } catch (e: unknown) {
-      toast({ title: "Error", description: (e as Error).message, variant: "destructive" });
-    }
-  };
-
   return (
-    <div className="space-y-6">
-      <div>
-        <p className="text-xs text-muted-foreground uppercase font-semibold mb-3 tracking-wider">Select deposit method</p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {([
-            { id: "crypto_trc20",    label: "USDT / Binance", sub: "TRC20 Network", icon: Bitcoin },
-            { id: "card_visa",       label: "Visa",           sub: "Manual review", icon: CreditCard },
-            { id: "card_mastercard", label: "Mastercard",     sub: "Manual review", icon: CreditCard },
-          ] as { id: DepositMethod; label: string; sub: string; icon: typeof Bitcoin }[]).map(m => (
-            <button key={m.id}
-              onClick={() => { setMethod(m.id); setAmount(""); setScreenshot(null); }}
-              className={`flex items-center gap-3 p-4 rounded-lg border text-left transition-colors ${method === m.id ? "border-primary bg-primary/10 text-primary" : "border-border hover:border-muted-foreground/50"}`}
-            >
-              <m.icon className="h-5 w-5 shrink-0" />
-              <div>
-                <p className="text-sm font-semibold">{m.label}</p>
-                <p className="text-xs text-muted-foreground">{m.sub}</p>
-              </div>
-            </button>
-          ))}
+    <div className="rounded-lg border border-border bg-card p-5 space-y-5">
+      <div className="flex items-center gap-2 text-sm font-semibold">
+        <Bitcoin className="h-4 w-4 text-yellow-400" />Manual USDT (TRC20) Deposit
+      </div>
+
+      {/* QR + address */}
+      <div className="flex flex-col sm:flex-row gap-4 items-start">
+        <div className="shrink-0 rounded-lg overflow-hidden border border-border bg-white p-2 self-center">
+          <img
+            src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(DEPOSIT_ADDRESS)}&margin=4`}
+            alt="USDT TRC20 QR Code" width={150} height={150} className="block"
+          />
+        </div>
+        <div className="flex-1 space-y-3">
+          <div className="rounded-md bg-muted/50 border border-border p-3">
+            <p className="text-[10px] text-muted-foreground uppercase font-semibold mb-1.5 tracking-wider">Deposit Address (TRC20)</p>
+            <div className="flex items-center gap-2">
+              <code className="flex-1 text-xs font-mono break-all text-foreground">{DEPOSIT_ADDRESS}</code>
+              <CopyButton value={DEPOSIT_ADDRESS} />
+            </div>
+          </div>
+          <div className="rounded-md bg-yellow-500/5 border border-yellow-500/20 p-3 text-xs text-yellow-400/80 space-y-0.5">
+            <p className="font-semibold text-yellow-400">Important:</p>
+            <p>• Send <strong>USDT only</strong> on <strong>TRC20</strong> network</p>
+            <p>• Other tokens or networks = permanent loss</p>
+            <p>• Min deposit: <strong>${MIN_DEPOSIT} USDT</strong></p>
+          </div>
         </div>
       </div>
 
-      {/* ── USDT TRC20 ── */}
-      {method === "crypto_trc20" && (
-        <div className="rounded-lg border border-border bg-card p-5 space-y-5">
-          <div className="flex items-center gap-2 text-sm font-semibold">
-            <Bitcoin className="h-4 w-4 text-yellow-400" />Manual USDT (TRC20) Deposit
-          </div>
+      {/* Steps */}
+      <div className="rounded-md bg-muted/30 border border-border p-4 text-xs text-muted-foreground space-y-1.5">
+        <p className="font-semibold text-foreground">Steps:</p>
+        <p><span className="text-primary font-bold">1.</span> Send USDT (TRC20) to the address above</p>
+        <p><span className="text-primary font-bold">2.</span> Take a screenshot of the completed transaction</p>
+        <p><span className="text-primary font-bold">3.</span> Enter amount, attach screenshot, and submit</p>
+        <p><span className="text-primary font-bold">4.</span> Admin verifies on-chain and credits your account</p>
+      </div>
 
-          <div className="flex flex-col sm:flex-row gap-4 items-start">
-            <div className="shrink-0 rounded-lg overflow-hidden border border-border bg-white p-2 self-center">
-              <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(DEPOSIT_ADDRESS)}&margin=4`}
-                alt="USDT TRC20 QR Code" width={150} height={150} className="block"
-              />
-            </div>
-            <div className="flex-1 space-y-3">
-              <div className="rounded-md bg-muted/50 border border-border p-3">
-                <p className="text-[10px] text-muted-foreground uppercase font-semibold mb-1.5 tracking-wider">Deposit Address (TRC20)</p>
-                <div className="flex items-center gap-2">
-                  <code className="flex-1 text-xs font-mono break-all text-foreground">{DEPOSIT_ADDRESS}</code>
-                  <CopyButton value={DEPOSIT_ADDRESS} />
-                </div>
-              </div>
-              <div className="rounded-md bg-yellow-500/5 border border-yellow-500/20 p-3 text-xs text-yellow-400/80 space-y-0.5">
-                <p className="font-semibold text-yellow-400">Important:</p>
-                <p>• Send <strong>USDT only</strong> on <strong>TRC20</strong> network</p>
-                <p>• Other tokens or networks = permanent loss</p>
-                <p>• Min deposit: <strong>${MIN_DEPOSIT} USDT</strong></p>
-              </div>
-            </div>
-          </div>
+      {/* Amount */}
+      <div>
+        <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider">Amount Sent (USDT)</label>
+        <input type="number" min={MIN_DEPOSIT} step="0.01" value={amount} onChange={e => setAmount(e.target.value)}
+          placeholder={`Min. ${MIN_DEPOSIT}`}
+          className="mt-1.5 w-full h-10 rounded-md border border-border bg-muted/50 px-3 font-mono text-sm focus:outline-none focus:border-primary" />
+      </div>
 
-          <div className="rounded-md bg-muted/30 border border-border p-4 text-xs text-muted-foreground space-y-1.5">
-            <p className="font-semibold text-foreground">Steps:</p>
-            <p><span className="text-primary font-bold">1.</span> Send USDT (TRC20) to the address above</p>
-            <p><span className="text-primary font-bold">2.</span> Take a screenshot of the completed transaction</p>
-            <p><span className="text-primary font-bold">3.</span> Enter amount, attach screenshot, and submit</p>
-            <p><span className="text-primary font-bold">4.</span> Admin verifies on-chain and credits your account</p>
-          </div>
+      {isValidAmount && <FeeNote type="deposit" amount={parsedAmount} />}
 
-          <div>
-            <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider">Amount Sent (USDT)</label>
-            <input type="number" min={MIN_DEPOSIT} step="0.01" value={amount} onChange={e => setAmount(e.target.value)}
-              placeholder={`Min. ${MIN_DEPOSIT}`}
-              className="mt-1.5 w-full h-10 rounded-md border border-border bg-muted/50 px-3 font-mono text-sm focus:outline-none focus:border-primary" />
-          </div>
+      <ScreenshotPicker value={screenshot} onChange={setScreenshot} />
 
-          {isValidAmount && <FeeNote type="deposit" amount={parsedAmount} />}
-
-          <ScreenshotPicker value={screenshot} onChange={setScreenshot} />
-
-          <button onClick={handleCryptoDeposit}
-            disabled={submitting || !isValidAmount || !screenshot}
-            className="w-full h-11 rounded-md bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 disabled:opacity-50 transition-colors flex items-center justify-center gap-2">
-            {submitting
-              ? <><div className="h-4 w-4 border-2 border-primary-foreground border-t-transparent rounded-full animate-spin" />Submitting…</>
-              : <><ImageIcon className="h-4 w-4" />Submit Deposit + Screenshot</>}
-          </button>
-        </div>
-      )}
-
-      {/* ── Card (manual review) ── */}
-      {(method === "card_visa" || method === "card_mastercard") && (
-        <div className="rounded-lg border border-border bg-card p-5 space-y-4">
-          <div className="flex items-center gap-2 text-sm font-semibold">
-            <CreditCard className="h-4 w-4 text-primary" />
-            {method === "card_visa" ? "Visa" : "Mastercard"} Deposit — Manual Review
-          </div>
-          <div className="rounded-md bg-muted/30 border border-border p-3 text-xs text-muted-foreground">
-            Enter the amount. Our team will contact you with payment instructions and credit your account within 24 hours.
-          </div>
-          <div>
-            <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider">Amount (USD)</label>
-            <div className="relative mt-1.5">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-mono">$</span>
-              <input type="number" min={MIN_DEPOSIT} step="0.01" value={amount} onChange={e => setAmount(e.target.value)}
-                placeholder={`Min. ${MIN_DEPOSIT}.00`}
-                className="w-full h-10 rounded-md border border-border bg-muted/50 pl-7 pr-4 font-mono text-sm focus:outline-none focus:border-primary" />
-            </div>
-            <div className="flex gap-2 mt-2 flex-wrap">
-              {[50, 100, 250, 500, 1000].map(q => (
-                <button key={q} onClick={() => setAmount(String(q))}
-                  className="text-xs px-3 py-1 rounded-md border border-border hover:border-primary hover:text-primary transition-colors">${q}</button>
-              ))}
-            </div>
-          </div>
-          {isValidAmount && <FeeNote type="deposit" amount={parsedAmount} />}
-          <button onClick={handleCardDeposit} disabled={submitting || !isValidAmount}
-            className="w-full h-11 rounded-md bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 disabled:opacity-50 transition-colors">
-            {submitting ? "Submitting…" : `Request $${parsedAmount > 0 ? parsedAmount.toFixed(2) : "0.00"} Deposit`}
-          </button>
-        </div>
-      )}
+      <button onClick={handleDeposit}
+        disabled={submitting || !isValidAmount || !screenshot}
+        className="w-full h-11 rounded-md bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 disabled:opacity-50 transition-colors flex items-center justify-center gap-2">
+        {submitting
+          ? <><div className="h-4 w-4 border-2 border-primary-foreground border-t-transparent rounded-full animate-spin" />Submitting…</>
+          : <><ImageIcon className="h-4 w-4" />Submit Deposit + Screenshot</>}
+      </button>
     </div>
   );
 }
