@@ -4,7 +4,7 @@ import {
   useOpenTrade, useCloseTrade,
 } from "@workspace/api-client-react";
 import { useTradingContext } from "@/contexts/trading-context";
-import { TradingViewChart } from "@/components/tradingview-chart";
+import { TradingViewChart, PositionLine } from "@/components/tradingview-chart";
 import { ArrowUp, ArrowDown, Minus, X, Wifi, WifiOff } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -148,6 +148,44 @@ export default function Terminal() {
     return { buy: calc("buy"), sell: calc("sell") };
   }, [sl, tp, lots, livePrice, contractSize]);
 
+  // ── Position lines for TradingView chart ─────────────────────────────────
+  // Entry = solid, SL = dashed orange, TP = dashed blue
+  const positionLines = useMemo<PositionLine[]>(() => {
+    if (!trades?.length) return [];
+    const lines: PositionLine[] = [];
+    for (const trade of trades.filter((t) => t.symbol === activeSymbol)) {
+      // Entry line — green for buy, red for sell
+      lines.push({
+        price:     trade.openPrice,
+        color:     trade.type === "buy" ? "#22c55e" : "#ef4444",
+        label:     `${trade.type.toUpperCase()} ${trade.lots.toFixed(2)}L @ ${fmt(trade.openPrice)}`,
+        lineStyle: 0,
+        lineWidth: 2,
+      });
+      // Stop Loss — dashed orange
+      if (trade.stopLoss != null) {
+        lines.push({
+          price:     trade.stopLoss,
+          color:     "#f97316",
+          label:     `SL @ ${fmt(trade.stopLoss)}`,
+          lineStyle: 2,
+          lineWidth: 1,
+        });
+      }
+      // Take Profit — dashed blue
+      if (trade.takeProfit != null) {
+        lines.push({
+          price:     trade.takeProfit,
+          color:     "#3b82f6",
+          label:     `TP @ ${fmt(trade.takeProfit)}`,
+          lineStyle: 2,
+          lineWidth: 1,
+        });
+      }
+    }
+    return lines;
+  }, [trades, activeSymbol]);
+
   return (
     <div className="flex flex-col lg:flex-row h-full">
 
@@ -256,7 +294,7 @@ export default function Terminal() {
 
             {/* TradingView Advanced Chart */}
             <div className="flex-1 relative min-h-[400px]">
-              <TradingViewChart symbol={activeSymbol} />
+              <TradingViewChart symbol={activeSymbol} positionLines={positionLines} />
             </div>
           </div>
 
