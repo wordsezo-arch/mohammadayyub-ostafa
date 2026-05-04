@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  type ReactNode,
+} from "react";
 
 export interface WsSymbolPrice {
   symbol: string;
@@ -8,27 +16,33 @@ export interface WsSymbolPrice {
   spread: number;
   change: number;
   changePct: number;
-  prev: number;        // previous tick bid — compare with bid for direction
+  prev: number;
   trending: "up" | "down" | "flat";
   high: number;
   low: number;
   timestamp: string;
 }
 
-interface UseMarketWsReturn {
-  prices: Record<string, WsSymbolPrice>;  // keyed by symbol
+interface TradingContextValue {
+  prices: Record<string, WsSymbolPrice>;
   watchlist: WsSymbolPrice[];
   connected: boolean;
+  activeSymbol: string;
+  setActiveSymbol: (s: string) => void;
 }
+
+const TradingContext = createContext<TradingContextValue | null>(null);
 
 const WS_URL = (() => {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${window.location.host}/ws`;
 })();
 
-export function useMarketWs(): UseMarketWsReturn {
+export function TradingProvider({ children }: { children: ReactNode }) {
   const [prices, setPrices] = useState<Record<string, WsSymbolPrice>>({});
   const [connected, setConnected] = useState(false);
+  const [activeSymbol, setActiveSymbol] = useState("XAUUSD");
+
   const wsRef = useRef<WebSocket | null>(null);
   const retryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -59,7 +73,6 @@ export function useMarketWs(): UseMarketWsReturn {
 
     ws.onclose = () => {
       setConnected(false);
-      // Reconnect after 2 s
       retryRef.current = setTimeout(connect, 2000);
     };
 
@@ -76,5 +89,17 @@ export function useMarketWs(): UseMarketWsReturn {
 
   const watchlist = Object.values(prices);
 
-  return { prices, watchlist, connected };
+  return (
+    <TradingContext.Provider
+      value={{ prices, watchlist, connected, activeSymbol, setActiveSymbol }}
+    >
+      {children}
+    </TradingContext.Provider>
+  );
+}
+
+export function useTradingContext(): TradingContextValue {
+  const ctx = useContext(TradingContext);
+  if (!ctx) throw new Error("useTradingContext must be used inside TradingProvider");
+  return ctx;
 }

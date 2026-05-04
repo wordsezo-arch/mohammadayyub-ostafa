@@ -100,6 +100,7 @@ router.post("/trades", async (req, res) => {
 });
 
 router.post("/trades/:id/close", async (req, res) => {
+  if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
   const params = CloseTradeParams.safeParse(req.params);
   if (!params.success) { res.status(400).json({ error: "Invalid trade id" }); return; }
 

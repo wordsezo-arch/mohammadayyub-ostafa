@@ -4,18 +4,18 @@ import { useGetWallet, getGetWalletQueryKey } from "@workspace/api-client-react"
 import { useAuth } from "@workspace/replit-auth-web";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlertsPanel } from "@/components/alerts-panel";
-import { useMarketWs } from "@/hooks/use-market-ws";
+import { useTradingContext } from "@/contexts/trading-context";
 import { useAlerts } from "@/hooks/use-alerts";
 import { useToast } from "@/hooks/use-toast";
-import { useState } from "react";
 import type { PriceAlert } from "@/hooks/use-alerts";
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
   const { user, logout } = useAuth();
   const { toast } = useToast();
-  const { prices } = useMarketWs();
-  const [activeSymbol] = useState("XAUUSD");
+
+  // Single shared WebSocket connection via context
+  const { prices, connected, activeSymbol } = useTradingContext();
 
   const navItems = [
     { href: "/", icon: Activity, label: "Terminal" },
@@ -46,6 +46,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const displayName = user?.firstName
     ? `${user.firstName}${user.lastName ? ` ${user.lastName[0]}.` : ""}`
     : (user?.email?.split("@")[0] ?? "Trader");
+
+  // Connection indicator label
+  const connectedLabel = connected ? "Live" : "Reconnecting…";
 
   return (
     <div className="flex h-screen w-full flex-col md:flex-row bg-background text-foreground overflow-hidden">
@@ -81,7 +84,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-3 p-2 rounded-md">
             <div className="h-8 w-8 rounded-full bg-primary/20 flex items-center justify-center shrink-0">
               {user?.profileImageUrl ? (
-                <img src={user.profileImageUrl} alt="" className="h-8 w-8 rounded-full object-cover" />
+                <img
+                  src={user.profileImageUrl}
+                  alt=""
+                  className="h-8 w-8 rounded-full object-cover"
+                />
               ) : (
                 <User className="h-4 w-4 text-primary" />
               )}
@@ -131,16 +138,34 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 </div>
                 <div className="flex flex-col items-end">
                   <span className="text-[10px] text-muted-foreground uppercase font-semibold">P&L</span>
-                  <span className={`font-mono font-bold ${
-                    wallet.floatingPnl > 0 ? "text-success"
-                    : wallet.floatingPnl < 0 ? "text-destructive"
-                    : "text-muted-foreground"
-                  }`}>
-                    {wallet.floatingPnl > 0 ? "+" : ""}{wallet.floatingPnl.toFixed(2)}
+                  <span
+                    className={`font-mono font-bold ${
+                      wallet.floatingPnl > 0
+                        ? "text-success"
+                        : wallet.floatingPnl < 0
+                        ? "text-destructive"
+                        : "text-muted-foreground"
+                    }`}
+                  >
+                    {wallet.floatingPnl > 0 ? "+" : ""}
+                    {wallet.floatingPnl.toFixed(2)}
                   </span>
                 </div>
               </>
             )}
+          </div>
+
+          {/* WebSocket status dot */}
+          <div
+            className="hidden sm:flex items-center gap-1.5 text-xs text-muted-foreground"
+            title={connectedLabel}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                connected ? "bg-success animate-pulse" : "bg-destructive/60"
+              }`}
+            />
+            <span className="hidden lg:inline">{connectedLabel}</span>
           </div>
 
           {/* Alerts bell */}
@@ -163,9 +188,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </button>
         </header>
 
-        <main className="flex-1 overflow-auto bg-background">
-          {children}
-        </main>
+        <main className="flex-1 overflow-auto bg-background">{children}</main>
       </div>
 
       {/* Bottom Nav (Mobile) */}

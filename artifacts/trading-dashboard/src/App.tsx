@@ -5,6 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Layout } from "@/components/layout";
 import { useEffect } from "react";
 import { useAuth } from "@workspace/replit-auth-web";
+import { TradingProvider } from "@/contexts/trading-context";
 
 import Terminal from "@/pages/terminal";
 import History from "@/pages/history";
@@ -36,14 +37,17 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 function Router() {
   return (
     <AuthGuard>
-      <Layout>
-        <Switch>
-          <Route path="/" component={Terminal} />
-          <Route path="/history" component={History} />
-          <Route path="/summary" component={Summary} />
-          <Route component={NotFound} />
-        </Switch>
-      </Layout>
+      {/* TradingProvider lives inside AuthGuard so WS only opens when authed */}
+      <TradingProvider>
+        <Layout>
+          <Switch>
+            <Route path="/" component={Terminal} />
+            <Route path="/history" component={History} />
+            <Route path="/summary" component={Summary} />
+            <Route component={NotFound} />
+          </Switch>
+        </Layout>
+      </TradingProvider>
     </AuthGuard>
   );
 }
