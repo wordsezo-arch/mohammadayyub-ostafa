@@ -20,6 +20,7 @@ import type {
   AuthUserEnvelope,
   BeginBrowserLoginParams,
   Candle,
+  DepositRequest,
   GetCandlesParams,
   GetTradeHistoryParams,
   HealthStatus,
@@ -30,8 +31,10 @@ import type {
   SymbolPrice,
   Trade,
   TradeSummary,
+  Transaction,
   Wallet,
   WatchlistItem,
+  WithdrawRequest,
 } from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
@@ -1353,3 +1356,250 @@ export function useGetTradeSummary<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary List all transactions
+ */
+export const getGetTransactionsUrl = () => {
+  return `/api/transactions`;
+};
+
+export const getTransactions = async (
+  options?: RequestInit,
+): Promise<Transaction[]> => {
+  return customFetch<Transaction[]>(getGetTransactionsUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetTransactionsQueryKey = () => {
+  return [`/api/transactions`] as const;
+};
+
+export const getGetTransactionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getTransactions>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getTransactions>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetTransactionsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getTransactions>>> = ({
+    signal,
+  }) => getTransactions({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getTransactions>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetTransactionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getTransactions>>
+>;
+export type GetTransactionsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List all transactions
+ */
+
+export function useGetTransactions<
+  TData = Awaited<ReturnType<typeof getTransactions>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getTransactions>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetTransactionsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Create a deposit request
+ */
+export const getCreateDepositUrl = () => {
+  return `/api/transactions/deposit`;
+};
+
+export const createDeposit = async (
+  depositRequest: DepositRequest,
+  options?: RequestInit,
+): Promise<Transaction> => {
+  return customFetch<Transaction>(getCreateDepositUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(depositRequest),
+  });
+};
+
+export const getCreateDepositMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createDeposit>>,
+    TError,
+    { data: BodyType<DepositRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createDeposit>>,
+  TError,
+  { data: BodyType<DepositRequest> },
+  TContext
+> => {
+  const mutationKey = ["createDeposit"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createDeposit>>,
+    { data: BodyType<DepositRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createDeposit(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateDepositMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createDeposit>>
+>;
+export type CreateDepositMutationBody = BodyType<DepositRequest>;
+export type CreateDepositMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Create a deposit request
+ */
+export const useCreateDeposit = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createDeposit>>,
+    TError,
+    { data: BodyType<DepositRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createDeposit>>,
+  TError,
+  { data: BodyType<DepositRequest> },
+  TContext
+> => {
+  return useMutation(getCreateDepositMutationOptions(options));
+};
+
+/**
+ * @summary Create a withdrawal request
+ */
+export const getCreateWithdrawalUrl = () => {
+  return `/api/transactions/withdraw`;
+};
+
+export const createWithdrawal = async (
+  withdrawRequest: WithdrawRequest,
+  options?: RequestInit,
+): Promise<Transaction> => {
+  return customFetch<Transaction>(getCreateWithdrawalUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(withdrawRequest),
+  });
+};
+
+export const getCreateWithdrawalMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createWithdrawal>>,
+    TError,
+    { data: BodyType<WithdrawRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createWithdrawal>>,
+  TError,
+  { data: BodyType<WithdrawRequest> },
+  TContext
+> => {
+  const mutationKey = ["createWithdrawal"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createWithdrawal>>,
+    { data: BodyType<WithdrawRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createWithdrawal(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateWithdrawalMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createWithdrawal>>
+>;
+export type CreateWithdrawalMutationBody = BodyType<WithdrawRequest>;
+export type CreateWithdrawalMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Create a withdrawal request
+ */
+export const useCreateWithdrawal = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createWithdrawal>>,
+    TError,
+    { data: BodyType<WithdrawRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createWithdrawal>>,
+  TError,
+  { data: BodyType<WithdrawRequest> },
+  TContext
+> => {
+  return useMutation(getCreateWithdrawalMutationOptions(options));
+};

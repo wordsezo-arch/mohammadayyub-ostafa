@@ -149,6 +149,81 @@ export interface OpenTradeBody {
   takeProfit?: number | null;
 }
 
+export type TransactionType =
+  (typeof TransactionType)[keyof typeof TransactionType];
+
+export const TransactionType = {
+  deposit: "deposit",
+  withdrawal: "withdrawal",
+} as const;
+
+export type TransactionMethod =
+  (typeof TransactionMethod)[keyof typeof TransactionMethod];
+
+export const TransactionMethod = {
+  crypto_trc20: "crypto_trc20",
+  card_visa: "card_visa",
+  card_mastercard: "card_mastercard",
+} as const;
+
+export type TransactionStatus =
+  (typeof TransactionStatus)[keyof typeof TransactionStatus];
+
+export const TransactionStatus = {
+  pending: "pending",
+  completed: "completed",
+  failed: "failed",
+  cancelled: "cancelled",
+} as const;
+
+export interface Transaction {
+  id: number;
+  type: TransactionType;
+  method: TransactionMethod;
+  amount: number;
+  currency: string;
+  status: TransactionStatus;
+  address?: string | null;
+  cardLast4?: string | null;
+  note?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type DepositRequestMethod =
+  (typeof DepositRequestMethod)[keyof typeof DepositRequestMethod];
+
+export const DepositRequestMethod = {
+  crypto_trc20: "crypto_trc20",
+  card_visa: "card_visa",
+  card_mastercard: "card_mastercard",
+} as const;
+
+export interface DepositRequest {
+  method: DepositRequestMethod;
+  amount: number;
+  address?: string | null;
+  cardLast4?: string | null;
+  note?: string | null;
+}
+
+export type WithdrawRequestMethod =
+  (typeof WithdrawRequestMethod)[keyof typeof WithdrawRequestMethod];
+
+export const WithdrawRequestMethod = {
+  crypto_trc20: "crypto_trc20",
+  card_visa: "card_visa",
+  card_mastercard: "card_mastercard",
+} as const;
+
+export interface WithdrawRequest {
+  method: WithdrawRequestMethod;
+  amount: number;
+  address?: string | null;
+  cardLast4?: string | null;
+  note?: string | null;
+}
+
 export interface TradeSummary {
   totalTrades: number;
   winningTrades: number;

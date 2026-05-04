@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { tradesTable } from "@workspace/db";
+import { tradesTable, transactionsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 
 const router = Router();
@@ -57,8 +57,20 @@ router.get("/wallet", async (req, res) => {
       }
     }
 
-    // Balance = starting capital + realized gains/losses - all commissions paid
-    const balance = +(INITIAL_BALANCE + realizedPnl - totalCommissions).toFixed(2);
+    // Include completed deposits and withdrawals in balance
+    const txRows = await db.select().from(transactionsTable);
+    let depositCredit = 0;
+    let withdrawalDebit = 0;
+    for (const tx of txRows) {
+      if (tx.status === "completed") {
+        const amt = parseFloat(tx.amount as string);
+        if (tx.type === "deposit") depositCredit += amt;
+        else if (tx.type === "withdrawal") withdrawalDebit += amt;
+      }
+    }
+
+    // Balance = starting capital + realized gains/losses - all commissions paid + deposits - withdrawals
+    const balance = +(INITIAL_BALANCE + realizedPnl - totalCommissions + depositCredit - withdrawalDebit).toFixed(2);
     const equity = +(balance + floatingPnl).toFixed(2);
     const freeMargin = +(equity - margin).toFixed(2);
     const marginLevel = margin > 0 ? +((equity / margin) * 100).toFixed(2) : 0;

@@ -15,6 +15,8 @@ tags:
     description: Wallet and account
   - name: trades
     description: Trading operations
+  - name: cashier
+    description: Deposits and withdrawals
   - name: Auth
     description: Browser and mobile authentication endpoints.
 paths:
@@ -276,6 +278,59 @@ paths:
               schema:
                 $ref: "#/components/schemas/TradeSummary"
 
+  /transactions:
+    get:
+      operationId: getTransactions
+      tags: [cashier]
+      summary: List all transactions
+      responses:
+        "200":
+          description: Transaction list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Transaction"
+
+  /transactions/deposit:
+    post:
+      operationId: createDeposit
+      tags: [cashier]
+      summary: Create a deposit request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DepositRequest"
+      responses:
+        "201":
+          description: Deposit created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+
+  /transactions/withdraw:
+    post:
+      operationId: createWithdrawal
+      tags: [cashier]
+      summary: Create a withdrawal request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WithdrawRequest"
+      responses:
+        "201":
+          description: Withdrawal created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+
 components:
   parameters:
     AuthorizationSessionHeader:
@@ -499,6 +554,77 @@ components:
           type: number
           nullable: true
       required: [symbol, type, lots]
+
+    Transaction:
+      type: object
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+          enum: [deposit, withdrawal]
+        method:
+          type: string
+          enum: [crypto_trc20, card_visa, card_mastercard]
+        amount:
+          type: number
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [pending, completed, failed, cancelled]
+        address:
+          type: string
+          nullable: true
+        cardLast4:
+          type: string
+          nullable: true
+        note:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+      required: [id, type, method, amount, currency, status, createdAt, updatedAt]
+
+    DepositRequest:
+      type: object
+      properties:
+        method:
+          type: string
+          enum: [crypto_trc20, card_visa, card_mastercard]
+        amount:
+          type: number
+        address:
+          type: string
+          nullable: true
+        cardLast4:
+          type: string
+          nullable: true
+        note:
+          type: string
+          nullable: true
+      required: [method, amount]
+
+    WithdrawRequest:
+      type: object
+      properties:
+        method:
+          type: string
+          enum: [crypto_trc20, card_visa, card_mastercard]
+        amount:
+          type: number
+        address:
+          type: string
+          nullable: true
+        cardLast4:
+          type: string
+          nullable: true
+        note:
+          type: string
+          nullable: true
+      required: [method, amount]
 
     TradeSummary:
       type: object

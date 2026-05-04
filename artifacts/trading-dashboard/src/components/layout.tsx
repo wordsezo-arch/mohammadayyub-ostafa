@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { Activity, Clock, PieChart, LogOut, User } from "lucide-react";
+import { Activity, Clock, PieChart, LogOut, User, Wallet } from "lucide-react";
 import { useGetWallet, getGetWalletQueryKey } from "@workspace/api-client-react";
 import { useAuth } from "@workspace/replit-auth-web";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -21,6 +21,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { href: "/", icon: Activity, label: "Terminal" },
     { href: "/history", icon: Clock, label: "History" },
     { href: "/summary", icon: PieChart, label: "Summary" },
+    { href: "/cashier", icon: Wallet, label: "Cashier" },
   ];
 
   const { data: wallet, isLoading } = useGetWallet({

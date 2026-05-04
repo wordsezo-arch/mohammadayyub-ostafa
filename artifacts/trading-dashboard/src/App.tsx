@@ -10,6 +10,7 @@ import { TradingProvider } from "@/contexts/trading-context";
 import Terminal from "@/pages/terminal";
 import History from "@/pages/history";
 import Summary from "@/pages/summary";
+import Cashier from "@/pages/cashier";
 import LoginPage from "@/pages/login";
 import NotFound from "@/pages/not-found";
 
@@ -44,6 +45,7 @@ function Router() {
             <Route path="/" component={Terminal} />
             <Route path="/history" component={History} />
             <Route path="/summary" component={Summary} />
+            <Route path="/cashier" component={Cashier} />
             <Route component={NotFound} />
           </Switch>
         </Layout>

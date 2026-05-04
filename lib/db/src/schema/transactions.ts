@@ -1,0 +1,21 @@
+import { pgTable, serial, text, numeric, timestamp } from "drizzle-orm/pg-core";
+import { createInsertSchema } from "drizzle-zod";
+import { z } from "zod/v4";
+
+export const transactionsTable = pgTable("transactions", {
+  id: serial("id").primaryKey(),
+  type: text("type").notNull(), // "deposit" | "withdrawal"
+  method: text("method").notNull(), // "crypto_trc20" | "card_visa" | "card_mastercard"
+  amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+  currency: text("currency").notNull().default("USD"),
+  status: text("status").notNull().default("pending"), // "pending" | "completed" | "failed" | "cancelled"
+  address: text("address"), // crypto address (deposit source or withdrawal destination)
+  cardLast4: text("card_last4"), // last 4 digits of card
+  note: text("note"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow().$onUpdate(() => new Date()),
+});
+
+export const insertTransactionSchema = createInsertSchema(transactionsTable).omit({ id: true });
+export type InsertTransaction = z.infer<typeof insertTransactionSchema>;
+export type Transaction = typeof transactionsTable.$inferSelect;
