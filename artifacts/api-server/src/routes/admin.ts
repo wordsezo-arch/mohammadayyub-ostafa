@@ -1,6 +1,5 @@
 import { Router } from "express";
-import { db } from "@workspace/db";
-import { transactionsTable } from "@workspace/db";
+import { db, transactionsTable } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
 import { adminMiddleware } from "../middlewares/adminMiddleware";
 
@@ -12,6 +11,7 @@ function formatTx(tx: typeof transactionsTable.$inferSelect) {
     type: tx.type,
     method: tx.method,
     amount: parseFloat(tx.amount as string),
+    fee: parseFloat((tx.fee as string) ?? "1.00"),
     currency: tx.currency,
     status: tx.status,
     address: tx.address ?? null,
@@ -37,7 +37,6 @@ router.get("/admin/check", (req, res) => {
   });
 });
 
-// All routes below require admin
 router.get("/admin/transactions", adminMiddleware, async (req, res) => {
   try {
     const rows = await db
@@ -69,7 +68,7 @@ router.post("/admin/transactions/:id/approve", adminMiddleware, async (req, res)
       .where(eq(transactionsTable.id, id))
       .returning();
 
-    req.log.info({ txId: id, type: existing.type, amount: existing.amount }, "Admin approved transaction");
+    req.log.info({ txId: id, type: existing.type, amount: existing.amount, fee: existing.fee }, "Admin approved transaction");
     res.json(formatTx(updated));
   } catch (err) {
     req.log.error({ err }, "Admin: error approving transaction");

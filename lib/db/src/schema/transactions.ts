@@ -11,6 +11,7 @@ export const transactionsTable = pgTable("transactions", {
   status: text("status").notNull().default("pending"), // "pending" | "completed" | "failed" | "cancelled"
   address: text("address"), // crypto address (deposit source or withdrawal destination)
   cardLast4: text("card_last4"), // last 4 digits of card
+  fee: numeric("fee", { precision: 14, scale: 2 }).notNull().default("1.00"),
   note: text("note"),
   screenshotUrl: text("screenshot_url"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
