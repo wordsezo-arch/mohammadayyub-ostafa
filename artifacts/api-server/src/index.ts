@@ -40,15 +40,16 @@ void initStripe();
 
 const server = http.createServer(app);
 
-// --- WebSocket price broadcast ---
-
+// ── WebSocket price broadcast ─────────────────────────────────────────────────
 const SYMBOLS = [
-  { symbol: "XAUUSD", name: "Gold / USD",    base: 3320.50 },
-  { symbol: "EURUSD", name: "Euro / USD",    base: 1.0852  },
-  { symbol: "GBPUSD", name: "Pound / USD",   base: 1.2734  },
-  { symbol: "USDJPY", name: "USD / Yen",     base: 154.22  },
-  { symbol: "BTCUSD", name: "Bitcoin / USD", base: 62450.00 },
-  { symbol: "XAGUSD", name: "Silver / USD",  base: 32.85   },
+  { symbol: "XAUUSD", name: "Gold / USD",      base: 3320.50  },
+  { symbol: "BTCUSD", name: "Bitcoin / USD",   base: 62450.00 },
+  { symbol: "EURUSD", name: "Euro / USD",      base: 1.0852   },
+  { symbol: "GBPUSD", name: "Pound / USD",     base: 1.2734   },
+  { symbol: "ETHUSD", name: "Ethereum / USD",  base: 3200.00  },
+  { symbol: "US30",   name: "Dow Jones",       base: 39500.00 },
+  { symbol: "USDJPY", name: "USD / Yen",       base: 154.22   },
+  { symbol: "XAGUSD", name: "Silver / USD",    base: 32.85    },
 ];
 
 // Track a running price per symbol so changes are continuous, not random each tick
@@ -59,34 +60,31 @@ for (const s of SYMBOLS) livePrices[s.symbol] = s.base;
 const prevPrices: Record<string, number> = { ...livePrices };
 
 function tick() {
-  const now = new Date().toISOString();
+  const now     = new Date().toISOString();
   const payload = SYMBOLS.map(({ symbol, name, base }) => {
     prevPrices[symbol] = livePrices[symbol];
 
     // Small random walk — max ±0.03% per tick
-    const drift = livePrices[symbol] * 0.0003 * (Math.random() - 0.5) * 2;
+    const drift    = livePrices[symbol] * 0.0003 * (Math.random() - 0.5) * 2;
     // Slow mean-reversion toward base so price doesn't drift forever
     const reversion = (base - livePrices[symbol]) * 0.002;
-    livePrices[symbol] = +(livePrices[symbol] + drift + reversion).toFixed(symbol === "XAUUSD" || symbol === "BTCUSD" ? 2 : 5);
+    const dp        = base > 100 ? 2 : 5;
+    livePrices[symbol] = +(livePrices[symbol] + drift + reversion).toFixed(dp);
 
-    const bid = livePrices[symbol];
-    const ask = +(bid + base * 0.00015).toFixed(bid > 100 ? 2 : 5);
-    const change = +(bid - base).toFixed(bid > 100 ? 2 : 5);
+    const bid       = livePrices[symbol];
+    const ask       = +(bid + base * 0.00015).toFixed(dp);
+    const change    = +(bid - base).toFixed(dp);
     const changePct = +(change / base * 100).toFixed(3);
-    const prev = prevPrices[symbol];
+    const prev      = prevPrices[symbol];
 
     return {
-      symbol,
-      name,
-      bid,
-      ask,
-      spread: +(ask - bid).toFixed(bid > 100 ? 2 : 5),
-      change,
-      changePct,
-      prev,                          // previous tick — frontend uses for isUp
-      trending: bid > prev ? "up" : bid < prev ? "down" : "flat",
-      high: +(bid * 1.008).toFixed(bid > 100 ? 2 : 5),
-      low:  +(bid * 0.991).toFixed(bid > 100 ? 2 : 5),
+      symbol, name, bid, ask,
+      spread:    +(ask - bid).toFixed(dp),
+      change,    changePct,
+      prev,
+      trending:  bid > prev ? "up" : bid < prev ? "down" : "flat",
+      high:      +(bid * 1.008).toFixed(dp),
+      low:       +(bid * 0.991).toFixed(dp),
       timestamp: now,
     };
   });
@@ -98,10 +96,7 @@ const wss = new WebSocketServer({ server, path: "/ws" });
 
 wss.on("connection", (ws) => {
   logger.info("WebSocket client connected");
-
-  // Send snapshot immediately on connect
   ws.send(tick());
-
   ws.on("close", () => logger.info("WebSocket client disconnected"));
   ws.on("error", (err) => logger.error({ err }, "WebSocket error"));
 });
