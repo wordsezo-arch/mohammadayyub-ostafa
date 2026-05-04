@@ -5,7 +5,7 @@ import {
   useOpenTrade, useCloseTrade,
 } from "@workspace/api-client-react";
 import { useMarketWs } from "@/hooks/use-market-ws";
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
+import { CandlestickChart } from "@/components/candlestick-chart";
 import { ArrowUp, ArrowDown, Minus, X, Wifi, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,36 +14,30 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { useQueryClient } from "@tanstack/react-query";
 
-const TIMEFRAMES = ["M1", "M5", "M15", "H1"] as const;
+const TIMEFRAMES = ["M1", "M5", "M15", "M30", "H1", "H4", "D1"] as const;
 type Timeframe = typeof TIMEFRAMES[number];
 
 export default function Terminal() {
   const [activeSymbol, setActiveSymbol] = useState("XAUUSD");
-  const [timeframe, setTimeframe] = useState<Timeframe>("M15");
-  const [lots, setLots] = useState("0.1");
+  const [timeframe, setTimeframe]       = useState<Timeframe>("M15");
+  const [lots, setLots]                 = useState("0.1");
 
   const queryClient = useQueryClient();
-  const { toast } = useToast();
+  const { toast }   = useToast();
 
-  // ── WebSocket: real-time prices for ALL symbols ──────────────────────────
+  // ── WebSocket: real-time prices ─────────────────────────────────────────
   const { watchlist, prices, connected } = useMarketWs();
-
-  // Live price for the currently selected symbol (from WS)
   const livePrice = prices[activeSymbol] ?? null;
 
-  // isUp: compare current bid vs previous tick bid, both from WS.
-  // Fall back to true while we wait for the first two ticks.
+  // isUp: tick-to-tick comparison from WebSocket
   const isUp = livePrice ? livePrice.bid >= livePrice.prev : true;
 
-  // Flash class: animate the bid price when it changes
+  // Flash animation on price tick
   const prevBidRef = useRef<number | null>(null);
   const [flash, setFlash] = useState<"up" | "down" | null>(null);
   useEffect(() => {
     if (!livePrice) return;
-    if (prevBidRef.current === null) {
-      prevBidRef.current = livePrice.bid;
-      return;
-    }
+    if (prevBidRef.current === null) { prevBidRef.current = livePrice.bid; return; }
     if (livePrice.bid !== prevBidRef.current) {
       setFlash(livePrice.bid > prevBidRef.current ? "up" : "down");
       prevBidRef.current = livePrice.bid;
@@ -52,14 +46,14 @@ export default function Terminal() {
     }
   }, [livePrice]);
 
-  // ── HTTP: candle data (refetch on symbol/timeframe change) ───────────────
-  const { data: candles } = useGetCandles(
+  // ── HTTP: OHLCV candles ─────────────────────────────────────────────────
+  const { data: candles, isLoading: candlesLoading } = useGetCandles(
     activeSymbol,
-    { timeframe, limit: 60 },
-    { query: { queryKey: getGetCandlesQueryKey(activeSymbol, { timeframe }), refetchInterval: 10000 } }
+    { timeframe, limit: 120 },
+    { query: { queryKey: getGetCandlesQueryKey(activeSymbol, { timeframe }), refetchInterval: 60000 } }
   );
 
-  // ── HTTP: open positions (poll every 2 s) ────────────────────────────────
+  // ── HTTP: open positions ────────────────────────────────────────────────
   const { data: trades, isLoading: tradesLoading } = useGetTrades({
     query: { queryKey: getGetTradesQueryKey(), refetchInterval: 2000 },
   });
@@ -94,25 +88,14 @@ export default function Terminal() {
     );
   };
 
-  // Chart data derived from candle HTTP response
-  const chartData = useMemo(() => {
-    if (!candles) return [];
-    return candles.map((c) => ({
-      time:  new Date(c.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      price: c.close,
-      open:  c.open,
-      high:  c.high,
-      low:   c.low,
-    }));
-  }, [candles]);
+  // Stable ordered watchlist
+  const ORDER = ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "BTCUSD", "XAGUSD"];
+  const orderedWatchlist = useMemo(
+    () => ORDER.map((s) => watchlist.find((w) => w.symbol === s)).filter(Boolean) as typeof watchlist,
+    [watchlist]
+  );
 
-  const chartColor = isUp ? "hsl(var(--success))" : "hsl(var(--destructive))";
-
-  // Watchlist: preserve insertion order from WS (first snapshot sets order)
-  const orderedWatchlist = useMemo(() => {
-    const ORDER = ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "BTCUSD", "XAGUSD"];
-    return ORDER.map((s) => watchlist.find((w) => w.symbol === s)).filter(Boolean) as typeof watchlist;
-  }, [watchlist]);
+  const decimals = (bid: number) => bid > 100 ? 2 : 5;
 
   return (
     <div className="flex flex-col lg:flex-row h-full">
@@ -150,10 +133,12 @@ export default function Terminal() {
                       <div className={`font-mono font-medium text-sm transition-colors duration-300 ${
                         up ? "text-success" : dn ? "text-destructive" : ""
                       }`}>
-                        {item.bid.toFixed(item.bid > 100 ? 2 : 5)}
+                        {item.bid.toFixed(decimals(item.bid))}
                       </div>
                       <div className={`text-xs flex items-center justify-end gap-0.5 ${
-                        item.trending === "up" ? "text-success" : item.trending === "down" ? "text-destructive" : "text-muted-foreground"
+                        item.trending === "up"   ? "text-success"
+                        : item.trending === "down" ? "text-destructive"
+                        : "text-muted-foreground"
                       }`}>
                         {item.trending === "up"   && <ArrowUp   className="h-3 w-3" />}
                         {item.trending === "down" && <ArrowDown className="h-3 w-3" />}
@@ -171,37 +156,55 @@ export default function Terminal() {
       <div className="flex-1 flex flex-col min-w-0">
 
         {/* Chart + Order Panel */}
-        <div className="flex flex-col xl:flex-row flex-1 min-h-[50vh] border-b border-border">
+        <div className="flex flex-col xl:flex-row flex-1 min-h-[55vh] border-b border-border">
 
-          {/* Chart */}
-          <div className="flex-1 flex flex-col bg-background">
-            <div className="p-4 flex items-center justify-between border-b border-border">
-              <div className="flex items-center gap-3">
-                <h2 className="text-xl font-bold">{activeSymbol}</h2>
+          {/* Chart Area */}
+          <div className="flex-1 flex flex-col bg-background min-w-0">
+
+            {/* Chart Header */}
+            <div className="px-4 py-3 flex items-center justify-between border-b border-border shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <h2 className="text-xl font-bold shrink-0">{activeSymbol}</h2>
                 {livePrice ? (
-                  <div className="flex items-center gap-2">
-                    <span className={`font-mono text-lg transition-colors duration-300 ${
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className={`font-mono text-lg font-semibold transition-colors duration-300 ${
                       flash === "up" ? "text-success" : flash === "down" ? "text-destructive" : ""
                     }`}>
-                      {livePrice.bid.toFixed(livePrice.bid > 100 ? 2 : 5)}
+                      {livePrice.bid.toFixed(decimals(livePrice.bid))}
                     </span>
-                    <span className={`text-xs font-medium px-2 py-0.5 rounded ${
+                    <span className={`text-xs font-medium px-2 py-0.5 rounded shrink-0 ${
                       livePrice.changePct >= 0 ? "bg-success/20 text-success" : "bg-destructive/20 text-destructive"
                     }`}>
                       {livePrice.changePct >= 0 ? "+" : ""}{livePrice.changePct.toFixed(3)}%
                     </span>
+                    {/* OHLC readout from last candle */}
+                    {candles && candles.length > 0 && (() => {
+                      const last = candles[candles.length - 1];
+                      return (
+                        <div className="hidden sm:flex items-center gap-3 text-xs text-muted-foreground font-mono">
+                          <span>O <span className="text-foreground">{last.open.toFixed(2)}</span></span>
+                          <span>H <span className="text-success">{last.high.toFixed(2)}</span></span>
+                          <span>L <span className="text-destructive">{last.low.toFixed(2)}</span></span>
+                          <span>C <span className="text-foreground">{livePrice.bid.toFixed(2)}</span></span>
+                        </div>
+                      );
+                    })()}
                   </div>
                 ) : (
                   <Skeleton className="h-6 w-32" />
                 )}
               </div>
-              <div className="flex bg-muted rounded-md p-1">
+
+              {/* Timeframe selector */}
+              <div className="flex bg-muted rounded-md p-1 shrink-0">
                 {TIMEFRAMES.map((tf) => (
                   <button
                     key={tf}
                     onClick={() => setTimeframe(tf)}
-                    className={`px-3 py-1 text-xs font-medium rounded-sm transition-colors ${
-                      timeframe === tf ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"
+                    className={`px-2.5 py-1 text-xs font-medium rounded-sm transition-colors ${
+                      timeframe === tf
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
                     {tf}
@@ -210,49 +213,34 @@ export default function Terminal() {
               </div>
             </div>
 
-            <div className="flex-1 p-4 min-h-[300px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={chartData}>
-                  <defs>
-                    <linearGradient id="colorPrice" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%"  stopColor={chartColor} stopOpacity={0.3} />
-                      <stop offset="95%" stopColor={chartColor} stopOpacity={0}   />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-                  <XAxis
-                    dataKey="time"
-                    stroke="hsl(var(--muted-foreground))"
-                    fontSize={12}
-                    tickLine={false}
-                    axisLine={false}
-                    minTickGap={30}
-                  />
-                  <YAxis
-                    domain={["auto", "auto"]}
-                    stroke="hsl(var(--muted-foreground))"
-                    fontSize={12}
-                    tickLine={false}
-                    axisLine={false}
-                    orientation="right"
-                    tickFormatter={(v) => v.toFixed(2)}
-                  />
-                  <Tooltip
-                    contentStyle={{ backgroundColor: "hsl(var(--card))", borderColor: "hsl(var(--border))", borderRadius: "0.5rem" }}
-                    itemStyle={{ color: "hsl(var(--foreground))" }}
-                    formatter={(v: number) => [v.toFixed(2), "Price"]}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="price"
-                    stroke={chartColor}
-                    fillOpacity={1}
-                    fill="url(#colorPrice)"
-                    strokeWidth={2}
-                    isAnimationActive={false}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
+            {/* Candlestick Chart */}
+            <div className="flex-1 relative min-h-[300px]">
+              {candlesLoading || !candles?.length ? (
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <div className="flex flex-col items-center gap-3 text-muted-foreground">
+                    <div className="flex gap-1 items-end h-8">
+                      {[40, 65, 30, 80, 55, 70, 45, 90, 60, 35].map((h, i) => (
+                        <div
+                          key={i}
+                          className="w-2 rounded-sm animate-pulse"
+                          style={{
+                            height: `${h}%`,
+                            backgroundColor: i % 3 === 0 ? "rgba(0,200,83,0.4)" : "rgba(255,23,68,0.4)",
+                            animationDelay: `${i * 80}ms`,
+                          }}
+                        />
+                      ))}
+                    </div>
+                    <span className="text-sm">Loading chart…</span>
+                  </div>
+                </div>
+              ) : (
+                <CandlestickChart
+                  candles={candles}
+                  livePrice={livePrice?.bid ?? null}
+                  symbol={activeSymbol}
+                />
+              )}
             </div>
           </div>
 
@@ -261,17 +249,17 @@ export default function Terminal() {
             <h3 className="font-semibold mb-4 text-lg">New Order</h3>
 
             {livePrice ? (
-              <div className="grid grid-cols-2 gap-4 mb-6">
-                <div className="bg-muted p-3 rounded-lg flex flex-col items-center">
-                  <span className="text-xs text-muted-foreground uppercase mb-1">Sell</span>
-                  <span className={`text-lg font-mono font-bold text-destructive transition-colors duration-300 ${flash === "down" ? "opacity-70" : ""}`}>
-                    {livePrice.bid.toFixed(livePrice.bid > 100 ? 2 : 5)}
+              <div className="grid grid-cols-2 gap-3 mb-6">
+                <div className="bg-destructive/10 border border-destructive/30 p-3 rounded-lg flex flex-col items-center">
+                  <span className="text-xs text-muted-foreground uppercase mb-1 tracking-wide">Sell</span>
+                  <span className={`text-lg font-mono font-bold text-destructive transition-opacity duration-300 ${flash === "down" ? "opacity-60" : ""}`}>
+                    {livePrice.bid.toFixed(decimals(livePrice.bid))}
                   </span>
                 </div>
-                <div className="bg-muted p-3 rounded-lg flex flex-col items-center">
-                  <span className="text-xs text-muted-foreground uppercase mb-1">Buy</span>
-                  <span className={`text-lg font-mono font-bold text-success transition-colors duration-300 ${flash === "up" ? "opacity-70" : ""}`}>
-                    {livePrice.ask.toFixed(livePrice.ask > 100 ? 2 : 5)}
+                <div className="bg-success/10 border border-success/30 p-3 rounded-lg flex flex-col items-center">
+                  <span className="text-xs text-muted-foreground uppercase mb-1 tracking-wide">Buy</span>
+                  <span className={`text-lg font-mono font-bold text-success transition-opacity duration-300 ${flash === "up" ? "opacity-60" : ""}`}>
+                    {livePrice.ask.toFixed(decimals(livePrice.ask))}
                   </span>
                 </div>
               </div>
@@ -279,35 +267,56 @@ export default function Terminal() {
               <Skeleton className="h-20 w-full mb-6 rounded-lg" />
             )}
 
+            {/* Spread indicator */}
+            {livePrice && (
+              <div className="text-center text-xs text-muted-foreground mb-4">
+                Spread: <span className="font-mono text-foreground">{livePrice.spread.toFixed(decimals(livePrice.bid))}</span>
+              </div>
+            )}
+
             <div className="space-y-4 mb-6 flex-1">
               <div className="space-y-2">
                 <Label>Volume (Lots)</Label>
                 <div className="flex items-center gap-2">
-                  <Button
-                    variant="outline" size="icon"
-                    onClick={() => setLots(Math.max(0.01, parseFloat(lots) - 0.01).toFixed(2))}
-                  >-</Button>
+                  <Button variant="outline" size="icon"
+                    onClick={() => setLots(Math.max(0.01, parseFloat(lots) - 0.01).toFixed(2))}>−</Button>
                   <Input
                     type="number" step="0.01" value={lots}
                     onChange={(e) => setLots(e.target.value)}
                     className="text-center font-mono text-lg"
                   />
-                  <Button
-                    variant="outline" size="icon"
-                    onClick={() => setLots((parseFloat(lots) + 0.01).toFixed(2))}
-                  >+</Button>
+                  <Button variant="outline" size="icon"
+                    onClick={() => setLots((parseFloat(lots) + 0.01).toFixed(2))}>+</Button>
                 </div>
               </div>
+
+              {/* Est. margin */}
+              {livePrice && (
+                <div className="text-xs text-muted-foreground space-y-1 bg-muted/50 rounded-lg p-3">
+                  <div className="flex justify-between">
+                    <span>Est. margin</span>
+                    <span className="font-mono text-foreground">
+                      ${((livePrice.bid * parseFloat(lots || "0") * (activeSymbol === "XAUUSD" ? 100 : 100000)) / 500).toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Contract size</span>
+                    <span className="font-mono text-foreground">
+                      {activeSymbol === "XAUUSD" || activeSymbol === "XAGUSD" ? "100 oz" : "100,000"}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-3 mt-auto">
               <Button
-                className="bg-destructive hover:bg-destructive/90 text-destructive-foreground h-14 text-lg font-bold"
+                className="bg-destructive hover:bg-destructive/90 text-destructive-foreground h-14 text-lg font-bold shadow-lg"
                 onClick={() => handleOpenTrade("sell")}
                 disabled={openTrade.isPending}
               >SELL</Button>
               <Button
-                className="bg-success hover:bg-success/90 text-success-foreground h-14 text-lg font-bold"
+                className="bg-success hover:bg-success/90 text-success-foreground h-14 text-lg font-bold shadow-lg"
                 onClick={() => handleOpenTrade("buy")}
                 disabled={openTrade.isPending}
               >BUY</Button>
@@ -316,8 +325,8 @@ export default function Terminal() {
         </div>
 
         {/* ── Open Positions Table ───────────────────────────────────────── */}
-        <div className="flex-1 bg-card flex flex-col min-h-[280px]">
-          <div className="p-3 border-b border-border font-semibold text-sm uppercase tracking-wider text-muted-foreground">
+        <div className="flex-1 bg-card flex flex-col min-h-[220px]">
+          <div className="px-4 py-3 border-b border-border font-semibold text-sm uppercase tracking-wider text-muted-foreground">
             Open Positions
           </div>
           <div className="flex-1 overflow-auto">
@@ -335,23 +344,18 @@ export default function Terminal() {
               </thead>
               <tbody className="divide-y divide-border">
                 {tradesLoading ? (
-                  <tr>
-                    <td colSpan={7} className="p-4 text-center text-muted-foreground">Loading positions…</td>
-                  </tr>
+                  <tr><td colSpan={7} className="p-4 text-center text-muted-foreground">Loading positions…</td></tr>
                 ) : !trades?.length ? (
-                  <tr>
-                    <td colSpan={7} className="p-8 text-center text-muted-foreground">No open positions</td>
-                  </tr>
+                  <tr><td colSpan={7} className="p-8 text-center text-muted-foreground">No open positions</td></tr>
                 ) : (
                   trades.map((trade) => {
-                    // Use live WS price for current price & real-time P&L
-                    const wsPrice = prices[trade.symbol];
-                    const currentPrice = wsPrice?.bid ?? trade.currentPrice ?? null;
-                    const contractSize = trade.symbol === "XAUUSD" ? 100 : trade.symbol === "BTCUSD" ? 1 : 100000;
-                    const livePnl = currentPrice != null
+                    const wsPrice       = prices[trade.symbol];
+                    const currentPrice  = wsPrice?.bid ?? trade.currentPrice ?? null;
+                    const contractSize  = trade.symbol === "XAUUSD" ? 100 : trade.symbol === "BTCUSD" ? 1 : 100000;
+                    const livePnl       = currentPrice != null
                       ? +((trade.type === "buy"
-                          ? currentPrice - trade.openPrice
-                          : trade.openPrice - currentPrice) * trade.lots * contractSize).toFixed(2)
+                            ? currentPrice - trade.openPrice
+                            : trade.openPrice - currentPrice) * trade.lots * contractSize).toFixed(2)
                       : trade.pnl;
 
                     return (
