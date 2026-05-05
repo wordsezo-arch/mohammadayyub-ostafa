@@ -500,8 +500,7 @@ export default function AdminTransactions() {
             <DollarSign className="h-4 w-4 text-primary" />
             <h2 className="font-semibold text-sm">Commission per Trade</h2>
             <p className="text-xs text-muted-foreground ml-auto">
-              Fixed USD fee deducted from user balance on every trade open.
-              <span className="ml-1 text-yellow-400 font-medium">⚠ Resets on server restart.</span>
+              Fixed USD fee deducted from user balance on every trade open. Persisted to database.
             </p>
           </div>
           <div className="p-4 flex items-end gap-4 flex-wrap">
@@ -555,8 +554,7 @@ export default function AdminTransactions() {
               <h2 className="font-semibold text-sm">Spread (Buy/Sell Split)</h2>
             </div>
             <p className="text-xs text-muted-foreground">
-              Full spread in price units. Buy = mid + spread/2 · Sell = mid − spread/2.
-              <span className="ml-1 text-yellow-400 font-medium">⚠ Resets on server restart.</span>
+              Full spread in price units. Buy = mid + spread/2 · Sell = mid − spread/2. Persisted to database.
             </p>
           </div>
 
@@ -672,8 +670,7 @@ export default function AdminTransactions() {
               <h2 className="font-semibold text-sm">Price Offset</h2>
             </div>
             <p className="text-xs text-muted-foreground">
-              Nudge the live mid-price by a fixed amount to match the chart.
-              <span className="ml-1 text-yellow-400 font-medium">⚠ Resets on server restart.</span>
+              Nudge the live mid-price by a fixed amount to match the chart. Persisted to database.
             </p>
           </div>
 

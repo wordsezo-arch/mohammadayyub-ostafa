@@ -6,6 +6,7 @@ import { logger } from "./lib/logger";
 import { getStripeSync } from "./stripeClient";
 import { SYMBOLS_CONFIG, BASE, liveBid, liveAsk, priceDp, priceSpread } from "./lib/prices";
 import { startLivePriceFeed, onPriceUpdated } from "./lib/priceFeed";
+import { loadSettings } from "./lib/settings";
 
 const rawPort = process.env["PORT"];
 if (!rawPort) throw new Error("PORT environment variable is required but was not provided.");
@@ -30,6 +31,9 @@ async function initStripe() {
 void initStripe();
 
 const server = http.createServer(app);
+
+// ── Load persisted admin settings (commission, spreads, offsets) ──────────────
+void loadSettings();
 
 // ── Live price feed ───────────────────────────────────────────────────────────
 startLivePriceFeed();

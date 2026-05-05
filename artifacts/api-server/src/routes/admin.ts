@@ -11,6 +11,7 @@ import {
 } from "../lib/prices";
 import { reapplyOffset } from "../lib/priceFeed";
 import { computeBalance, INITIAL_BALANCE } from "../lib/balance";
+import { saveSetting } from "../lib/settings";
 
 const router = Router();
 
@@ -319,6 +320,7 @@ router.put("/admin/price-offsets/:symbol", adminMiddleware, (req, res) => {
   if (typeof offset !== "number" || !isFinite(offset)) { res.status(400).json({ error: "offset must be a finite number" }); return; }
   setOffset(symbol, offset);
   reapplyOffset(symbol);
+  void saveSetting(`offset:${symbol}`, offset);
   req.log.info({ symbol, offset }, "Admin: price offset updated");
   res.json({ symbol, offset });
 });
@@ -338,6 +340,7 @@ router.put("/admin/price-spreads/:symbol", adminMiddleware, (req, res) => {
   const { spread } = req.body as { spread?: unknown };
   if (typeof spread !== "number" || !isFinite(spread) || spread < 0) { res.status(400).json({ error: "spread must be a non-negative finite number" }); return; }
   setSpread(symbol, spread);
+  void saveSetting(`spread:${symbol}`, spread);
   req.log.info({ symbol, spread }, "Admin: price spread updated");
   res.json({ symbol, spread });
 });
@@ -352,6 +355,7 @@ router.put("/admin/commission", adminMiddleware, (req, res) => {
   const { amount } = req.body as { amount?: unknown };
   if (typeof amount !== "number" || !isFinite(amount) || amount < 0) { res.status(400).json({ error: "amount must be a non-negative finite number" }); return; }
   setCommission(amount);
+  void saveSetting("commission", commissionPerTrade);
   req.log.info({ commissionPerTrade }, "Admin: commission updated");
   res.json({ commissionPerTrade });
 });
