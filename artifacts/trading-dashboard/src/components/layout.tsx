@@ -30,12 +30,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { href: "/summary", icon: PieChart, label: "Summary" },
     { href: "/cashier", icon: Wallet, label: "Cashier" },
   ];
-  // Sidebar: only show Admin link to confirmed admins
-  // Bottom nav: always show Admin Panel so it's reachable from mobile
-  const sidebarItems = adminCheck?.isAdmin
-    ? [...baseNav, { href: "/admin/transactions", icon: ShieldCheck, label: "Admin" }]
-    : baseNav;
-  const navItems = [...baseNav, { href: "/admin/transactions", icon: ShieldCheck, label: "Admin" }];
+  // Both sidebar and bottom nav only show Admin to confirmed admins
+  const adminItem = { href: "/admin/transactions", icon: ShieldCheck, label: "Admin" };
+  const sidebarItems = adminCheck?.isAdmin ? [...baseNav, adminItem] : baseNav;
+  const navItems     = adminCheck?.isAdmin ? [...baseNav, adminItem] : baseNav;
 
   const { data: wallet, isLoading } = useGetWallet({
     query: { queryKey: getGetWalletQueryKey(), refetchInterval: 2000 },
