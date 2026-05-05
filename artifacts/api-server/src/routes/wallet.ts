@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { db, tradesTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { computeBalance, contractSize, INITIAL_BALANCE } from "../lib/balance";
+import { computeBalance } from "../lib/balance";
+import { contractSizeFor, liveBid } from "../lib/prices";
 
 const router = Router();
 
@@ -15,36 +16,38 @@ router.get("/wallet", async (req, res) => {
       .from(tradesTable)
       .where(eq(tradesTable.status, "open"));
 
-    // Floating P&L and margin from open positions (uses live simulated price)
+    // Floating P&L from open positions — uses the SAME live price and contract
+    // size as the WebSocket broadcast and the positions table on the frontend.
     let floatingPnl = 0;
     let margin = 0;
     for (const t of openTrades) {
-      const lots = parseFloat(t.lots as string);
-      const openPrice = parseFloat(t.openPrice as string);
-      const cs = contractSize(t.symbol);
-      const currentPrice = +(openPrice + openPrice * 0.001 * (Math.random() - 0.5)).toFixed(5);
-      const priceDiff = t.type === "buy" ? currentPrice - openPrice : openPrice - currentPrice;
+      const lots       = parseFloat(t.lots as string);
+      const openPrice  = parseFloat(t.openPrice as string);
+      const cs         = contractSizeFor(t.symbol);           // shared formula
+      const curPrice   = liveBid[t.symbol] ?? openPrice;      // live mid-price
+      const priceDiff  = t.type === "buy"
+        ? curPrice - openPrice
+        : openPrice - curPrice;
       floatingPnl += priceDiff * lots * cs;
-      margin += (lots * cs * openPrice) / 500;
+      margin      += (lots * cs * openPrice) / 500;
     }
 
-    // Core balance — uses shared formula (fees, pending withdrawals, etc.)
     const { balance } = await computeBalance();
 
-    const equity = +(balance + floatingPnl).toFixed(2);
-    const freeMargin = +(equity - margin).toFixed(2);
+    const equity      = +(balance + floatingPnl).toFixed(2);
+    const freeMargin  = +(equity - margin).toFixed(2);
     const marginLevel = margin > 0 ? +((equity / margin) * 100).toFixed(2) : 0;
 
     res.json({
       balance,
       equity,
-      margin: +margin.toFixed(2),
+      margin:       +margin.toFixed(2),
       freeMargin,
       marginLevel,
-      floatingPnl: +floatingPnl.toFixed(2),
-      currency: "USD",
+      floatingPnl:  +floatingPnl.toFixed(2),
+      currency:     "USD",
       accountNumber: ACCOUNT_NUMBER,
-      leverage: LEVERAGE,
+      leverage:     LEVERAGE,
     });
   } catch (err) {
     req.log.error({ err }, "Error fetching wallet");

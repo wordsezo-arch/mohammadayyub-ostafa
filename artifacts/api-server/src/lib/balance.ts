@@ -13,9 +13,14 @@ import { eq } from "drizzle-orm";
 export const INITIAL_BALANCE = 10_000.00;
 export const TX_FEE = 1.00; // fixed $1 processing fee per transaction
 
+/**
+ * Contract size — must stay in sync with prices.ts contractSizeFor().
+ * XAUUSD/XAGUSD: 10 oz/lot → 0.10 lot = $1 P&L per $1 move
+ */
 export function contractSize(symbol: string): number {
-  if (symbol === "BTCUSD") return 1;
-  if (symbol === "XAUUSD" || symbol === "XAGUSD") return 100;
+  if (symbol === "BTCUSD" || symbol === "ETHUSD") return 1;
+  if (symbol === "XAUUSD" || symbol === "XAGUSD") return 10;
+  if (symbol === "US30")                          return 1;
   return 100_000; // forex
 }
 
