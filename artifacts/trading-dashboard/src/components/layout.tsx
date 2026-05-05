@@ -41,7 +41,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     kycStatus?.status === "pending"   ? "bg-yellow-400 animate-pulse" :
     kycStatus?.status === "rejected"  ? "bg-red-500" :
                                          "bg-yellow-400 animate-pulse";
-  const showKycDot = kycStatus?.status !== "approved";
+  const showKycDot = !adminCheck?.isAdmin && kycStatus?.status !== "approved";
 
   const baseNav = [
     { href: "/",        icon: Activity,     label: "Terminal" },

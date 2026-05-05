@@ -131,6 +131,12 @@ export default function Terminal() {
     staleTime: 30_000,
   });
 
+  const { data: adminCheck } = useQuery<{ isAdmin: boolean }>({
+    queryKey: ["admin-check"],
+    queryFn:  () => fetch("/api/admin/check", { credentials: "include" }).then(r => r.json()),
+    staleTime: 60_000,
+  });
+
   const livePrice = prices[activeSymbol] ?? null;
 
   // ── Chart-direct price ────────────────────────────────────────────────────
@@ -314,8 +320,8 @@ export default function Terminal() {
   const hasSufficientFunds = wallet != null && freeMargin >= totalTradeCost;
 
   const handleOpenTrade = (type: "buy" | "sell") => {
-    // ── KYC gate ─────────────────────────────────────────────────────────────
-    if (kycStatus && kycStatus.status !== "approved") {
+    // ── KYC gate — skipped for admin ─────────────────────────────────────────
+    if (!adminCheck?.isAdmin && kycStatus && kycStatus.status !== "approved") {
       const msg =
         kycStatus.status === "pending"
           ? "Your KYC is under review. You can trade once approved (typically 24–48 hrs)."
