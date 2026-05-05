@@ -145,8 +145,28 @@ export function TradingViewChart({
 
     const tvSymbol = TV_SYMBOLS[symbol] ?? `OANDA:${symbol}`;
 
+    // Track whether this particular effect instance has been cleaned up
+    let cancelled = false;
+
+    /** Attempt to mark the chart ready and draw initial position lines.
+     *  Polls activeChart() every 500 ms (up to 20 s) because the free tv.js
+     *  widget may not expose onChartReady on all versions / environments. */
+    function waitForChart(w: TvWidget, attempt = 0) {
+      if (cancelled || !wrapper.contains(div)) return;
+      try {
+        const chart = w?.activeChart?.();
+        if (chart) {
+          chartReadyRef.current = true;
+          lineEntityIds.current = drawShapes(w, latestLinesRef.current);
+          prevLinesKey.current  = JSON.stringify(latestLinesRef.current);
+          return; // success — stop polling
+        }
+      } catch { /* chart not ready yet */ }
+      if (attempt < 40) setTimeout(() => waitForChart(w, attempt + 1), 500);
+    }
+
     whenTvReady(() => {
-      if (!wrapper.contains(div)) return; // unmounted / symbol changed
+      if (cancelled || !wrapper.contains(div)) return; // unmounted / symbol changed
 
       // @ts-expect-error TradingView injected at runtime
       const w: TvWidget = new window.TradingView.widget({
@@ -174,17 +194,26 @@ export function TradingViewChart({
 
       widgetRef.current = w;
 
-      // onChartReady — safe to call chart API here
-      w.onChartReady(() => {
-        if (!wrapper.contains(div)) return;
-        chartReadyRef.current = true;
-        // Draw whatever lines are current at this moment
-        lineEntityIds.current = drawShapes(w, latestLinesRef.current);
-        prevLinesKey.current  = JSON.stringify(latestLinesRef.current);
-      });
+      // Prefer onChartReady callback; fall back to polling if unavailable
+      try {
+        if (typeof w?.onChartReady === "function") {
+          w.onChartReady(() => {
+            if (cancelled || !wrapper.contains(div)) return;
+            chartReadyRef.current = true;
+            lineEntityIds.current = drawShapes(w, latestLinesRef.current);
+            prevLinesKey.current  = JSON.stringify(latestLinesRef.current);
+          });
+        } else {
+          // Polling fallback — starts after 1 s to let the iframe load first
+          setTimeout(() => waitForChart(w), 1000);
+        }
+      } catch {
+        setTimeout(() => waitForChart(w), 1000);
+      }
     });
 
     return () => {
+      cancelled = true;
       chartReadyRef.current = false;
       lineEntityIds.current = [];
       widgetRef.current     = null;

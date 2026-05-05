@@ -108,12 +108,20 @@ export default function Terminal() {
     openTrade.mutate(
       { data: { symbol: activeSymbol, type, lots: lotsN, stopLoss: slN, takeProfit: tpN } },
       {
-        onSuccess: () => {
+        onSuccess: (newTrade) => {
+          // ── Instant chart-line: write the new trade into the cache immediately
+          // so positionLines recalculates before the background refetch completes.
+          queryClient.setQueryData(
+            getGetTradesQueryKey(),
+            (prev: typeof newTrade[] | undefined) =>
+              prev ? [newTrade, ...prev] : [newTrade],
+          );
+          // Background refetch to stay in sync
+          queryClient.invalidateQueries({ queryKey: getGetTradesQueryKey() });
           toast({
             title: "Trade Opened",
-            description: `${type.toUpperCase()} ${activeSymbol} @ ${livePrice ? fmt(type === "buy" ? livePrice.ask : livePrice.bid) : "—"}${slN ? ` · SL ${fmt(slN)}` : ""}${tpN ? ` · TP ${fmt(tpN)}` : ""}`,
+            description: `${type.toUpperCase()} ${activeSymbol} @ ${fmt(newTrade.openPrice)}${slN ? ` · SL ${fmt(slN)}` : ""}${tpN ? ` · TP ${fmt(tpN)}` : ""}`,
           });
-          queryClient.invalidateQueries({ queryKey: getGetTradesQueryKey() });
         },
         onError: (err: Error & { status?: number }) => {
           const msg = err?.status === 401 ? "Please log in to trade." : (err?.message ?? "Unknown error");

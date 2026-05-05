@@ -3,57 +3,58 @@ import { db } from "@workspace/db";
 import { tradesTable } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
 import { OpenTradeBody, CloseTradeParams, GetTradeHistoryQueryParams } from "@workspace/api-zod";
+import { executionPrice, contractSizeFor, liveBid, priceDp } from "../lib/prices";
 
 const router = Router();
 
-const BASE_PRICES: Record<string, number> = {
-  XAUUSD: 3320.50,
-  EURUSD: 1.0852,
-  GBPUSD: 1.2734,
-  USDJPY: 154.22,
-  BTCUSD: 62450.00,
-  XAGUSD: 32.85,
-};
-
-function getCurrentPrice(symbol: string): number {
-  const base = BASE_PRICES[symbol] ?? 1.0;
-  return +(base + base * 0.001 * (Math.random() - 0.5)).toFixed(5);
-}
+// ── Helpers ───────────────────────────────────────────────────────────────────
 
 function formatTrade(trade: typeof tradesTable.$inferSelect) {
-  const currentPrice = trade.status === "open" ? getCurrentPrice(trade.symbol) : null;
-  const lots = parseFloat(trade.lots as string);
-  const openPrice = parseFloat(trade.openPrice as string);
-  const closePrice = trade.closePrice ? parseFloat(trade.closePrice as string) : null;
-  const contractSize = trade.symbol === "XAUUSD" ? 100 : trade.symbol === "BTCUSD" ? 1 : 100000;
+  const lots        = parseFloat(trade.lots as string);
+  const openPrice   = parseFloat(trade.openPrice as string);
+  const closePrice  = trade.closePrice ? parseFloat(trade.closePrice as string) : null;
+  const cs          = contractSizeFor(trade.symbol);
+  const dp          = priceDp(openPrice);
+
+  // For open trades: use the shared live bid (same price the WS broadcasts)
+  const currentPrice = trade.status === "open"
+    ? (liveBid[trade.symbol] ?? openPrice)
+    : null;
 
   let pnl = 0;
-  if (trade.status === "open" && currentPrice) {
-    const diff = trade.type === "buy" ? currentPrice - openPrice : openPrice - currentPrice;
-    pnl = +(diff * lots * contractSize).toFixed(2);
-  } else if (closePrice) {
-    const diff = trade.type === "buy" ? closePrice - openPrice : openPrice - closePrice;
-    pnl = +(diff * lots * contractSize).toFixed(2);
+  if (trade.status === "open" && currentPrice != null) {
+    const diff = trade.type === "buy"
+      ? currentPrice - openPrice
+      : openPrice  - currentPrice;
+    pnl = +(diff * lots * cs).toFixed(2);
+  } else if (closePrice != null) {
+    const diff = trade.type === "buy"
+      ? closePrice - openPrice
+      : openPrice  - closePrice;
+    pnl = +(diff * lots * cs).toFixed(2);
   }
 
   return {
-    id: trade.id,
-    symbol: trade.symbol,
-    type: trade.type,
+    id:          trade.id,
+    symbol:      trade.symbol,
+    type:        trade.type,
     lots,
     openPrice,
     closePrice,
     currentPrice,
-    stopLoss: trade.stopLoss ? parseFloat(trade.stopLoss as string) : null,
-    takeProfit: trade.takeProfit ? parseFloat(trade.takeProfit as string) : null,
+    stopLoss:    trade.stopLoss    ? parseFloat(trade.stopLoss    as string) : null,
+    takeProfit:  trade.takeProfit  ? parseFloat(trade.takeProfit  as string) : null,
     pnl,
-    swap: parseFloat(trade.swap as string ?? "0"),
-    commission: parseFloat(trade.commission as string ?? "0"),
-    status: trade.status,
-    openedAt: trade.openedAt.toISOString(),
-    closedAt: trade.closedAt ? trade.closedAt.toISOString() : null,
+    swap:        parseFloat((trade.swap       as string) ?? "0"),
+    commission:  parseFloat((trade.commission as string) ?? "0"),
+    status:      trade.status,
+    openedAt:    trade.openedAt.toISOString(),
+    closedAt:    trade.closedAt ? trade.closedAt.toISOString() : null,
+    dp,
   };
 }
+
+// ── Routes ────────────────────────────────────────────────────────────────────
 
 router.get("/trades", async (req, res) => {
   try {
@@ -76,20 +77,21 @@ router.post("/trades", async (req, res) => {
 
   try {
     const { symbol, type, lots, stopLoss, takeProfit } = body.data;
-    const currentPrice = getCurrentPrice(symbol);
-    const openPrice = type === "buy" ? currentPrice : currentPrice;
-    const commission = 1.00; // Fixed $1 commission per trade
+
+    // Use the live shared price — same value the client just saw on screen
+    const openPrice  = executionPrice(symbol, type);
+    const commission = 1.00; // Fixed $1 per trade
 
     const [trade] = await db.insert(tradesTable).values({
       symbol,
       type,
-      lots: lots.toString(),
-      openPrice: openPrice.toString(),
-      stopLoss: stopLoss?.toString() ?? null,
-      takeProfit: takeProfit?.toString() ?? null,
+      lots:       lots.toFixed(2),
+      openPrice:  openPrice.toString(),
+      stopLoss:   stopLoss?.toString()    ?? null,
+      takeProfit: takeProfit?.toString()  ?? null,
       commission: commission.toString(),
-      swap: "0",
-      status: "open",
+      swap:       "0",
+      status:     "open",
     }).returning();
 
     res.status(201).json(formatTrade(trade));
@@ -110,16 +112,21 @@ router.post("/trades/:id/close", async (req, res) => {
       .from(tradesTable)
       .where(eq(tradesTable.id, params.data.id));
 
-    if (!existing) { res.status(404).json({ error: "Trade not found" }); return; }
-    if (existing.status !== "open") { res.status(400).json({ error: "Trade already closed" }); return; }
+    if (!existing)                   { res.status(404).json({ error: "Trade not found" });     return; }
+    if (existing.status !== "open")  { res.status(400).json({ error: "Trade already closed" }); return; }
 
-    const closePrice = getCurrentPrice(existing.symbol);
+    // Close at the current live bid (market execution)
+    const closePrice = liveBid[existing.symbol]
+      ?? parseFloat(existing.openPrice as string);
+
+    const dp = priceDp(closePrice);
+
     const [updated] = await db
       .update(tradesTable)
       .set({
-        status: "closed",
-        closePrice: closePrice.toString(),
-        closedAt: new Date(),
+        status:     "closed",
+        closePrice: closePrice.toFixed(dp),
+        closedAt:   new Date(),
       })
       .where(eq(tradesTable.id, params.data.id))
       .returning();
@@ -151,27 +158,27 @@ router.get("/trades/history", async (req, res) => {
 
 router.get("/trades/summary", async (req, res) => {
   try {
-    const closed = await db
+    const closed    = await db
       .select()
       .from(tradesTable)
       .where(eq(tradesTable.status, "closed"));
 
-    const formatted = closed.map(formatTrade);
+    const formatted   = closed.map(formatTrade);
     const totalTrades = formatted.length;
-    const winning = formatted.filter(t => t.pnl > 0);
-    const losing = formatted.filter(t => t.pnl < 0);
-    const totalPnl = +formatted.reduce((s, t) => s + t.pnl, 0).toFixed(2);
-    const pnls = formatted.map(t => t.pnl);
+    const winning     = formatted.filter(t => t.pnl > 0);
+    const losing      = formatted.filter(t => t.pnl < 0);
+    const totalPnl    = +formatted.reduce((s, t) => s + t.pnl, 0).toFixed(2);
+    const pnls        = formatted.map(t => t.pnl);
 
     res.json({
       totalTrades,
       winningTrades: winning.length,
-      losingTrades: losing.length,
-      winRate: totalTrades > 0 ? +((winning.length / totalTrades) * 100).toFixed(1) : 0,
+      losingTrades:  losing.length,
+      winRate:       totalTrades > 0 ? +((winning.length / totalTrades) * 100).toFixed(1) : 0,
       totalPnl,
-      bestTrade: pnls.length > 0 ? +Math.max(...pnls).toFixed(2) : 0,
-      worstTrade: pnls.length > 0 ? +Math.min(...pnls).toFixed(2) : 0,
-      averagePnl: totalTrades > 0 ? +(totalPnl / totalTrades).toFixed(2) : 0,
+      bestTrade:     pnls.length > 0 ? +Math.max(...pnls).toFixed(2) : 0,
+      worstTrade:    pnls.length > 0 ? +Math.min(...pnls).toFixed(2) : 0,
+      averagePnl:    totalTrades > 0 ? +(totalPnl / totalTrades).toFixed(2) : 0,
     });
   } catch (err) {
     req.log.error({ err }, "Error fetching trade summary");
