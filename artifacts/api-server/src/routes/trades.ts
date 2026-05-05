@@ -80,7 +80,7 @@ router.post("/trades", async (req, res) => {
 
     // Use the live shared price — same value the client just saw on screen
     const openPrice  = executionPrice(symbol, type);
-    const commission = 1.00; // Fixed $1 per trade
+    const commission = 0; // No commission
 
     const [trade] = await db.insert(tradesTable).values({
       symbol,

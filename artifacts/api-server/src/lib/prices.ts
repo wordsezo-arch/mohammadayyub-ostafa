@@ -1,13 +1,9 @@
 /**
- * Canonical live-price store.
+ * Canonical live-price store — single mid-price, no spread.
  *
- * The WebSocket tick loop (index.ts) writes to `liveBid` / `liveAsk` every
- * second.  The trade-execution route (routes/trades.ts) reads from them so
- * the open/close price shown in the table is always the exact same number the
- * user saw on screen — no separate random simulation.
- *
- * Node.js is single-threaded, so writing from the tick interval and reading
- * in an async route handler is race-free.
+ * liveAsk is kept for structural compatibility but is always set equal to
+ * liveBid. Every consumer (WebSocket broadcast, trade execution, P&L
+ * calculation) reads the same single number.
  */
 
 export const SYMBOLS_CONFIG = [
@@ -23,31 +19,29 @@ export const SYMBOLS_CONFIG = [
 
 export type SymbolKey = (typeof SYMBOLS_CONFIG)[number]["symbol"];
 
-/** Static base prices (mean-reversion target) */
+/** Static base prices (mean-reversion target, updated by priceFeed.ts) */
 export const BASE: Record<string, number> = {};
 
-/** Live bid price — written by tick loop, read by trade route */
+/** Live mid-price — the ONE price used everywhere */
 export const liveBid: Record<string, number> = {};
 
-/** Live ask price — written by tick loop, read by trade route */
+/** Always identical to liveBid — kept for structural compatibility */
 export const liveAsk: Record<string, number> = {};
 
-// Seed from base prices so routes have a value even before the first tick
+// Seed from base prices so routes have a value before the first API poll
 for (const s of SYMBOLS_CONFIG) {
   const dp = s.base > 100 ? 2 : 5;
   BASE[s.symbol]    = s.base;
-  liveBid[s.symbol] = s.base;
-  liveAsk[s.symbol] = +(s.base + s.base * 0.00015).toFixed(dp);
+  liveBid[s.symbol] = +s.base.toFixed(dp);
+  liveAsk[s.symbol] = liveBid[s.symbol]; // no spread
 }
 
 /**
  * Return the execution price for a new trade.
- * BUY fills at ask (worst for buyer), SELL fills at bid (worst for seller).
+ * Buy and Sell both execute at the same mid-price — no spread.
  */
-export function executionPrice(symbol: string, type: "buy" | "sell"): number {
-  return type === "buy"
-    ? (liveAsk[symbol] ?? BASE[symbol] ?? 1.0)
-    : (liveBid[symbol] ?? BASE[symbol] ?? 1.0);
+export function executionPrice(symbol: string, _type: "buy" | "sell"): number {
+  return liveBid[symbol] ?? BASE[symbol] ?? 1.0;
 }
 
 /** Return the decimal precision for a given price */

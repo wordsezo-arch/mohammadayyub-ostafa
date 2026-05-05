@@ -47,11 +47,10 @@ function tick() {
     const dp   = priceDp(base);
 
     // ── READ-ONLY: no random walk, no mutation ─────────────────────────────
-    // priceFeed.ts writes liveBid/liveAsk via Binance WS (~1 s) and REST
-    // polls (gold 5 s, forex/US30 30 s).  We only snapshot and broadcast.
+    // priceFeed.ts is the sole writer. bid === ask — single mid-price, no spread.
     const prev = prevBid[symbol];
     const bid  = liveBid[symbol];
-    const ask  = liveAsk[symbol];
+    const ask  = bid; // identical — no artificial spread
 
     prevBid[symbol] = bid;
 
@@ -60,7 +59,7 @@ function tick() {
 
     return {
       symbol, name, bid, ask,
-      spread:   +(ask - bid).toFixed(dp),
+      spread:   0,
       change,   changePct,
       prev,
       trending: bid > prev ? "up" : bid < prev ? "down" : "flat",

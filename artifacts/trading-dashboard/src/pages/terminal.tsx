@@ -192,7 +192,7 @@ export default function Terminal() {
     const lotsN = Math.min(100, Math.max(0.01, +parseFloat(lots || "0").toFixed(2)));
     const slN   = parseFloat(sl   || "0");
     const tpN   = parseFloat(tp   || "0");
-    const entry = livePrice?.ask ?? livePrice?.bid ?? 0;
+    const entry = livePrice?.bid ?? 0;
     if (!entry || !lotsN || !slN || !tpN) return null;
 
     const calc = (type: "buy" | "sell") => {
@@ -366,7 +366,7 @@ export default function Terminal() {
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
 
-              {/* Bid / Ask — these ARE the trade buttons */}
+              {/* Sell / Buy — both show the same live mid-price */}
               {livePrice ? (
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -386,22 +386,12 @@ export default function Terminal() {
                   >
                     <span className="text-xs text-muted-foreground group-hover:text-success-foreground uppercase mb-1 tracking-wide font-semibold transition-colors">Buy</span>
                     <span className={`text-base font-mono font-bold text-success group-hover:text-success-foreground transition-colors ${flash === "up" ? "opacity-50" : ""}`}>
-                      {fmt(livePrice.ask)}
+                      {fmt(livePrice.bid)}
                     </span>
                   </button>
                 </div>
               ) : (
                 <Skeleton className="h-16 w-full rounded-lg" />
-              )}
-
-              {/* Spread */}
-              {livePrice && (
-                <div className="text-center text-xs text-muted-foreground">
-                  Spread:{" "}
-                  <span className="font-mono text-foreground">
-                    {livePrice.spread.toFixed(dp(livePrice.bid))}
-                  </span>
-                </div>
               )}
 
               {/* Lots */}
@@ -476,7 +466,7 @@ export default function Terminal() {
                 </div>
                 <Input
                   type="number" step="any"
-                  placeholder={livePrice ? `e.g. ${fmt(livePrice.ask + quickOffsets[1])}` : "Price"}
+                  placeholder={livePrice ? `e.g. ${fmt(livePrice.bid + quickOffsets[1])}` : "Price"}
                   value={tp}
                   onChange={(e) => setTp(e.target.value)}
                   className="font-mono text-success placeholder:text-muted-foreground/50"
@@ -486,7 +476,7 @@ export default function Terminal() {
                     {quickOffsets.map((offset) => (
                       <div key={offset} className="flex gap-1">
                         <button
-                          onClick={() => setTp(fmt(livePrice.ask + offset))}
+                          onClick={() => setTp(fmt(livePrice.bid + offset))}
                           className="text-xs px-2 py-0.5 rounded border border-success/30 text-success hover:bg-success/10 transition-colors"
                         >
                           +{fmt(offset)}
@@ -495,12 +485,6 @@ export default function Terminal() {
                     ))}
                   </div>
                 )}
-              </div>
-
-              {/* Commission notice */}
-              <div className="rounded-md bg-muted/50 border border-border p-3 text-xs text-muted-foreground space-y-1">
-                <p className="font-semibold text-foreground">Commission</p>
-                <p>$1.00 fixed per trade (both open &amp; close)</p>
               </div>
 
               {/* Risk/Reward */}

@@ -30,10 +30,9 @@ import { logger } from "./logger";
 function applyPrice(sym: string, price: number) {
   if (!price || price <= 0 || !isFinite(price)) return;
   const dp     = priceDp(price);
-  const spread = (BASE[sym] ?? price) * 0.00015;
   BASE[sym]    = price;
   liveBid[sym] = +price.toFixed(dp);
-  liveAsk[sym] = +(price + spread).toFixed(dp);
+  liveAsk[sym] = liveBid[sym]; // no spread — single mid-price
 }
 
 async function safeFetch(url: string, opts?: RequestInit): Promise<Response | null> {
