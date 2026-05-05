@@ -71,22 +71,6 @@
       }
       @keyframes spin { to { transform: rotate(360deg); } }
 
-      /* Retry button — hidden until timeout fires */
-      #splash-retry {
-        display: none; margin-top: 8px;
-        background: #1d4ed8; color: #fff;
-        border: none; border-radius: 10px;
-        padding: 12px 28px; font-size: 15px; font-weight: 600;
-        font-family: system-ui, -apple-system, sans-serif;
-        cursor: pointer; -webkit-tap-highlight-color: transparent;
-      }
-      #splash-retry:active { opacity: 0.8; }
-      #splash-msg {
-        display: none;
-        font-family: system-ui, -apple-system, sans-serif;
-        font-size: 13px; color: #8b949e; text-align: center;
-        max-width: 220px; line-height: 1.5;
-      }
     </style>
   </head>
   <body>
@@ -99,35 +83,10 @@
       </div>
       <div id="splash-title">Nova<span>Trade</span></div>
       <div id="splash-spinner"></div>
-      <div id="splash-msg">Connection is taking longer than usual.</div>
-      <button id="splash-retry" onclick="location.reload()">Tap to Retry</button>
     </div>
 
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
 
-    <!--
-      Safety net: if React hasn't removed the splash within 10 seconds,
-      show a retry button so the user is never permanently stuck.
-      React's App.useEffect removes the splash immediately on success.
-    -->
-    <script>
-      (function () {
-        var TIMEOUT = 10000; // 10 s — generous for slow connections
-        var t = setTimeout(function () {
-          var spinner = document.getElementById('splash-spinner');
-          var msg     = document.getElementById('splash-msg');
-          var btn     = document.getElementById('splash-retry');
-          var splash  = document.getElementById('splash');
-          if (!splash) return; // React already removed it — all good
-          if (spinner) spinner.style.display = 'none';
-          if (msg)     msg.style.display     = 'block';
-          if (btn)     btn.style.display     = 'block';
-        }, TIMEOUT);
-
-        // Cancel the timeout if React mounts before it fires
-        window.__splashTimeout = t;
-      })();
-    </script>
   </body>
 </html>
