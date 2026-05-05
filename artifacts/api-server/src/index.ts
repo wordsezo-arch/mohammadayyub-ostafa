@@ -5,7 +5,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { getStripeSync } from "./stripeClient";
 import { SYMBOLS_CONFIG, BASE, liveBid, liveAsk, priceDp } from "./lib/prices";
-import { startLivePriceFeed } from "./lib/priceFeed";
+import { startLivePriceFeed, onPriceUpdated } from "./lib/priceFeed";
 
 const rawPort = process.env["PORT"];
 if (!rawPort) throw new Error("PORT environment variable is required but was not provided.");
@@ -32,25 +32,19 @@ void initStripe();
 const server = http.createServer(app);
 
 // ── Live price feed ───────────────────────────────────────────────────────────
-// priceFeed.ts is the SOLE writer to liveBid / liveAsk / BASE.
-// The tick loop below only reads those values and broadcasts them —
-// it never modifies prices, so there is zero artificial drift.
 startLivePriceFeed();
 
 // ── WebSocket price broadcast ─────────────────────────────────────────────────
 const prevBid: Record<string, number> = { ...liveBid };
 
-function tick() {
+function buildPayload(): string {
   const now     = new Date().toISOString();
   const payload = SYMBOLS_CONFIG.map(({ symbol, name }) => {
     const base = BASE[symbol];
     const dp   = priceDp(base);
-
-    // ── READ-ONLY: no random walk, no mutation ─────────────────────────────
-    // priceFeed.ts is the sole writer. bid === ask — single mid-price, no spread.
     const prev = prevBid[symbol];
     const bid  = liveBid[symbol];
-    const ask  = bid; // identical — no artificial spread
+    const ask  = bid; // no spread — single mid-price
 
     prevBid[symbol] = bid;
 
@@ -68,27 +62,42 @@ function tick() {
       timestamp: now,
     };
   });
-
   return JSON.stringify({ type: "prices", data: payload });
 }
 
 const wss = new WebSocketServer({ server, path: "/ws" });
 
+function broadcast(): void {
+  if (wss.clients.size === 0) return;
+  const msg = buildPayload();
+  wss.clients.forEach((client) => {
+    if (client.readyState === WebSocket.OPEN) client.send(msg);
+  });
+}
+
 wss.on("connection", (ws) => {
   logger.info("WebSocket client connected");
-  ws.send(tick());
+  ws.send(buildPayload()); // send current prices immediately on connect
   ws.on("close", () => logger.info("WebSocket client disconnected"));
   ws.on("error", (err) => logger.error({ err }, "WebSocket error"));
 });
 
-// Broadcast every 1 second
-setInterval(() => {
-  if (wss.clients.size === 0) return;
-  const msg = tick();
-  wss.clients.forEach((client) => {
-    if (client.readyState === WebSocket.OPEN) client.send(msg);
+// ── Push-on-change: broadcast immediately when any price updates ──────────────
+// setImmediate batches rapid Binance ticks that fire within the same event-loop
+// turn into a single broadcast, preventing message floods on the client.
+let broadcastPending = false;
+onPriceUpdated(() => {
+  if (broadcastPending) return;
+  broadcastPending = true;
+  setImmediate(() => {
+    broadcastPending = false;
+    broadcast();
   });
-}, 1000);
+});
+
+// Heartbeat broadcast every 500 ms — catches any missed push events and keeps
+// the connection alive.  Reduced from 1000 ms for faster catch-up on reconnect.
+setInterval(broadcast, 500);
 
 server.listen(port, (err?: Error) => {
   if (err) { logger.error({ err }, "Error listening on port"); process.exit(1); }

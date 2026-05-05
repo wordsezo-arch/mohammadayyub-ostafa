@@ -27,12 +27,18 @@ import { logger } from "./logger";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+// Registered by index.ts — called immediately after every price update so the
+// WS server can push to clients without waiting for the next tick-loop interval.
+let _onPriceChange: (() => void) | null = null;
+export function onPriceUpdated(cb: () => void): void { _onPriceChange = cb; }
+
 function applyPrice(sym: string, price: number) {
   if (!price || price <= 0 || !isFinite(price)) return;
   const dp     = priceDp(price);
   BASE[sym]    = price;
   liveBid[sym] = +price.toFixed(dp);
   liveAsk[sym] = liveBid[sym]; // no spread — single mid-price
+  _onPriceChange?.();           // push-on-change: notify immediately
 }
 
 async function safeFetch(url: string, opts?: RequestInit): Promise<Response | null> {

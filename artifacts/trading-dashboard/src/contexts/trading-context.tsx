@@ -39,12 +39,36 @@ const WS_URL = (() => {
 })();
 
 export function TradingProvider({ children }: { children: ReactNode }) {
-  const [prices, setPrices] = useState<Record<string, WsSymbolPrice>>({});
+  // ── Ref-based price store: WS messages write here synchronously (zero
+  // React overhead).  A requestAnimationFrame loop flushes to React state
+  // at the display refresh rate (~60 fps on desktop, ~60 fps on iPhone 8+).
+  // This eliminates the React batching delay and keeps the UI buttery even
+  // on lower-end devices.
+  const pricesRef  = useRef<Record<string, WsSymbolPrice>>({});
+  const dirtyRef   = useRef(false);
+  const rafRef     = useRef<number>(0);
+
+  const [prices,    setPrices]    = useState<Record<string, WsSymbolPrice>>({});
   const [connected, setConnected] = useState(false);
   const [activeSymbol, setActiveSymbol] = useState("XAUUSD");
 
-  const wsRef = useRef<WebSocket | null>(null);
+  const wsRef    = useRef<WebSocket | null>(null);
   const retryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // ── RAF loop: runs every frame, flushes prices ref → React state only when
+  // new data has arrived.  Caps re-renders at the screen refresh rate.
+  useEffect(() => {
+    const loop = () => {
+      if (dirtyRef.current) {
+        dirtyRef.current = false;
+        // Shallow-copy so React detects the new reference
+        setPrices({ ...pricesRef.current });
+      }
+      rafRef.current = requestAnimationFrame(loop);
+    };
+    rafRef.current = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, []);
 
   const connect = useCallback(() => {
     if (wsRef.current && wsRef.current.readyState <= WebSocket.OPEN) return;
@@ -55,16 +79,15 @@ export function TradingProvider({ children }: { children: ReactNode }) {
     ws.onopen = () => setConnected(true);
 
     ws.onmessage = (evt) => {
+      // ── Hot path: parse and write to ref synchronously — NO setState here.
+      // The RAF loop above picks this up within one frame (~16 ms).
       try {
-        const msg = JSON.parse(evt.data as string);
+        const msg = JSON.parse(evt.data as string) as { type: string; data: WsSymbolPrice[] };
         if (msg.type === "prices" && Array.isArray(msg.data)) {
-          setPrices((prev) => {
-            const next = { ...prev };
-            for (const item of msg.data as WsSymbolPrice[]) {
-              next[item.symbol] = item;
-            }
-            return next;
-          });
+          for (const item of msg.data) {
+            pricesRef.current[item.symbol] = item;
+          }
+          dirtyRef.current = true;
         }
       } catch {
         // ignore malformed frames
