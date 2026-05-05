@@ -32,6 +32,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
+  DialogClose,
 } from "@/components/ui/dialog";
 
 /** Decimal places for a given price level */
@@ -1035,8 +1036,10 @@ export default function Terminal() {
 
       return (
         <Dialog open onOpenChange={(open) => { if (!open) setEditTrade(null); }}>
-          <DialogContent className="bg-[#0f1117] border border-white/10 text-white sm:max-w-sm">
-            <DialogHeader>
+          {/* [&>button]:… overrides the auto-inserted Radix close button so it's
+              visible on this custom dark background instead of blending in */}
+          <DialogContent className="bg-[#0f1117] border border-white/10 text-white sm:max-w-sm [&>button]:text-white/70 [&>button]:hover:text-white [&>button]:hover:bg-white/10 [&>button]:rounded-md [&>button]:transition-colors">
+            <DialogHeader className="pr-8">
               <DialogTitle className="text-base font-semibold flex items-center gap-2 flex-wrap">
                 Modify SL / TP
                 <span className={`text-xs font-medium px-1.5 py-0.5 rounded ${

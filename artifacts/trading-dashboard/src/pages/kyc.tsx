@@ -1,9 +1,9 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import {
   CheckCircle, Clock, XCircle, Upload, FileText,
-  CreditCard, Car, User, ChevronRight, ShieldCheck, Camera, Loader2, AlertCircle
+  CreditCard, Car, User, ChevronRight, ShieldCheck, Camera, Loader2, AlertCircle, ArrowLeft, X
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
@@ -95,12 +95,21 @@ function UploadBox({
 export default function KycPage() {
   const { toast } = useToast();
   const qc = useQueryClient();
+  const [, navigate] = useLocation();
   const [step,       setStep]      = useState(1); // 1=docType 2=docs 3=selfie 4=review
   const [docType,    setDocType]   = useState<string | null>(null);
   const [frontUrl,   setFrontUrl]  = useState<string | null>(null);
   const [backUrl,    setBackUrl]   = useState<string | null>(null);
   const [selfieUrl,  setSelfieUrl] = useState<string | null>(null);
   const [submitting, setSubmitting]= useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") navigate("/");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navigate]);
 
   const { data: kycStatus, isLoading } = useQuery<KycStatus>({
     queryKey: ["kyc-status"],
@@ -194,9 +203,19 @@ export default function KycPage() {
       {/* Page header */}
       <div className="border-b border-border bg-card px-5 py-4">
         <div className="max-w-xl mx-auto">
-          <div className="flex items-center gap-2 mb-1">
-            <ShieldCheck className="h-5 w-5 text-primary" />
-            <h1 className="text-lg font-bold">Identity Verification (KYC)</h1>
+          <div className="flex items-start justify-between gap-2 mb-1">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-primary" />
+              <h1 className="text-lg font-bold">Identity Verification (KYC)</h1>
+            </div>
+            <Link
+              href="/"
+              className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors shrink-0 border border-border"
+              title="Close and return to trading terminal (Esc)"
+            >
+              <X className="h-3.5 w-3.5" />
+              Back to Terminal
+            </Link>
           </div>
           <p className="text-sm text-muted-foreground">Required to unlock full trading access and withdrawals.</p>
 
