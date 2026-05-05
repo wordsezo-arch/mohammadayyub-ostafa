@@ -332,8 +332,22 @@ export default function LoginPage() {
                   </button>
                 </form>
 
-                {/* Switch mode */}
+                {/* Support notice */}
                 <p className="mt-4 text-center text-xs text-muted-foreground">
+                  If you encounter any problems,{" "}
+                  <a
+                    href="https://wa.me/96181059623"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-green-400 hover:underline font-medium"
+                  >
+                    contact the support team
+                  </a>{" "}
+                  immediately.
+                </p>
+
+                {/* Switch mode */}
+                <p className="mt-2 text-center text-xs text-muted-foreground">
                   {mode === "signin" ? (
                     <>New here?{" "}
                       <button

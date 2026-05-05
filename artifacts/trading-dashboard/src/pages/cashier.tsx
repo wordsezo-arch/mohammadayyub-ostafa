@@ -461,6 +461,20 @@ export default function Cashier() {
       {tab === "deposit"  && <DepositTab />}
       {tab === "withdraw" && <WithdrawTab />}
       {tab === "history"  && <HistoryTab />}
+
+      {/* Support notice */}
+      <p className="mt-4 text-center text-xs text-muted-foreground pb-2">
+        If you encounter any problems,{" "}
+        <a
+          href="https://wa.me/96181059623"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-green-400 hover:underline font-medium"
+        >
+          contact the support team
+        </a>{" "}
+        immediately.
+      </p>
     </div>
   );
 }
