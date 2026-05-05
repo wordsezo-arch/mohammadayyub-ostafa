@@ -495,8 +495,60 @@ export default function Terminal() {
     <>
     <div className="flex flex-col lg:flex-row h-full">
 
-      {/* ── Watchlist Sidebar ─────────────────────────────────────────────── */}
-      <div className="w-full lg:w-72 flex-shrink-0 border-r border-border bg-card flex flex-col">
+      {/* ── Watchlist: horizontal strip on mobile, sidebar on desktop ──────── */}
+
+      {/* MOBILE: compact horizontal scrollable strip */}
+      <div className="lg:hidden flex-shrink-0 border-b border-border bg-card">
+        <div className="flex items-center px-3 py-1.5 border-b border-border/50 gap-2">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Watchlist</span>
+          <span title={connected ? "Live" : "Reconnecting…"} className="ml-auto">
+            {connected
+              ? <Wifi className="h-3 w-3 text-success" />
+              : <WifiOff className="h-3 w-3 text-muted-foreground animate-pulse" />}
+          </span>
+        </div>
+        <div className="flex overflow-x-auto gap-1.5 px-2 py-2 scrollbar-none">
+          {orderedWatchlist.length === 0
+            ? Array.from({ length: 6 }).map((_, i) => (
+                <Skeleton key={i} className="h-12 w-20 flex-shrink-0 rounded-md" />
+              ))
+            : orderedWatchlist.map((item) => {
+                const up = item.bid > item.prev;
+                const dn = item.bid < item.prev;
+                return (
+                  <button
+                    key={item.symbol}
+                    onClick={() => setActiveSymbol(item.symbol)}
+                    className={`flex-shrink-0 px-3 py-2 rounded-md text-left transition-colors min-w-[80px] ${
+                      activeSymbol === item.symbol
+                        ? "bg-accent ring-1 ring-primary/30"
+                        : "bg-muted/40 hover:bg-muted"
+                    }`}
+                  >
+                    <div className="font-bold text-xs">{item.symbol}</div>
+                    <div className={`font-mono text-xs font-medium mt-0.5 ${
+                      up ? "text-success" : dn ? "text-destructive" : ""
+                    }`}>
+                      {fmt(item.bid)}
+                    </div>
+                    <div className={`text-[10px] flex items-center gap-0.5 ${
+                      item.trending === "up"   ? "text-success"
+                      : item.trending === "down" ? "text-destructive"
+                      : "text-muted-foreground"
+                    }`}>
+                      {item.trending === "up"   && <ArrowUp   className="h-2.5 w-2.5" />}
+                      {item.trending === "down" && <ArrowDown className="h-2.5 w-2.5" />}
+                      {item.trending === "flat" && <Minus     className="h-2.5 w-2.5" />}
+                      {item.changePct > 0 ? "+" : ""}{item.changePct.toFixed(2)}%
+                    </div>
+                  </button>
+                );
+              })}
+        </div>
+      </div>
+
+      {/* DESKTOP: full vertical sidebar */}
+      <div className="hidden lg:flex w-72 flex-shrink-0 border-r border-border bg-card flex-col">
         <div className="p-3 border-b border-border flex items-center justify-between">
           <span className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Watchlist</span>
           <span title={connected ? "Live" : "Reconnecting…"}>
@@ -529,20 +581,16 @@ export default function Terminal() {
                       <div className="text-xs text-muted-foreground">{item.name}</div>
                     </div>
                     <div className="text-right">
-                      <div
-                        className={`font-mono font-medium text-sm transition-colors duration-300 ${
-                          up ? "text-success" : dn ? "text-destructive" : ""
-                        }`}
-                      >
+                      <div className={`font-mono font-medium text-sm transition-colors duration-300 ${
+                        up ? "text-success" : dn ? "text-destructive" : ""
+                      }`}>
                         {fmt(item.bid)}
                       </div>
-                      <div
-                        className={`text-xs flex items-center justify-end gap-0.5 ${
-                          item.trending === "up"   ? "text-success"
-                          : item.trending === "down" ? "text-destructive"
-                          : "text-muted-foreground"
-                        }`}
-                      >
+                      <div className={`text-xs flex items-center justify-end gap-0.5 ${
+                        item.trending === "up"   ? "text-success"
+                        : item.trending === "down" ? "text-destructive"
+                        : "text-muted-foreground"
+                      }`}>
                         {item.trending === "up"   && <ArrowUp   className="h-3 w-3" />}
                         {item.trending === "down" && <ArrowDown className="h-3 w-3" />}
                         {item.trending === "flat" && <Minus     className="h-3 w-3" />}
