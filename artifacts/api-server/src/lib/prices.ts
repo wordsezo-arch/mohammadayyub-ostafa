@@ -33,9 +33,11 @@ export const liveAsk: Record<string, number> = {};
  * Admin-configurable per-symbol price offset (in the same units as the price).
  * Positive = nudge displayed price up; negative = nudge down.
  * Applied inside applyPrice() in priceFeed.ts so every consumer gets it.
- * Resets to 0 on server restart — re-enter in Admin → Price Offsets if needed.
+ * Default values here are permanent (survive restarts); admin panel can override.
  */
-export const priceOffsets: Record<string, number> = {};
+export const priceOffsets: Record<string, number> = {
+  XAUUSD: -11.67,  // permanent sync offset: buttons match OANDA:XAUUSD chart
+};
 
 /** Set (or clear when offset = 0) a per-symbol price offset. */
 export function setOffset(symbol: string, offset: number): void {

@@ -30,9 +30,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { href: "/summary", icon: PieChart, label: "Summary" },
     { href: "/cashier", icon: Wallet, label: "Cashier" },
   ];
-  const navItems = adminCheck?.isAdmin
+  // Sidebar: only show Admin link to confirmed admins
+  // Bottom nav: always show Admin Panel so it's reachable from mobile
+  const sidebarItems = adminCheck?.isAdmin
     ? [...baseNav, { href: "/admin/transactions", icon: ShieldCheck, label: "Admin" }]
     : baseNav;
+  const navItems = [...baseNav, { href: "/admin/transactions", icon: ShieldCheck, label: "Admin" }];
 
   const { data: wallet, isLoading } = useGetWallet({
     query: { queryKey: getGetWalletQueryKey(), refetchInterval: 2000 },
@@ -71,7 +74,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </div>
 
         <nav className="flex-1 py-4 flex flex-col gap-2 px-2">
-          {navItems.map((item) => {
+          {sidebarItems.map((item) => {
             const isActive = location === item.href;
             return (
               <Link
