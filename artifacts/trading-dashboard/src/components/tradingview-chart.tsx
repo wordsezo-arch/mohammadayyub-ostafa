@@ -183,9 +183,10 @@ export function TradingViewChart({
               // qsd = Quote Set Data (live tick)
               if (msg.m === "qsd" && Array.isArray(msg.p) && msg.p.length >= 2) {
                 const info  = msg.p[1];
-                // Prefer `bid` (exact price the chart renders) over `lp` (last/mid).
-                // For single-price feeds (CapitalCom, Binance, TVC) `bid` is absent → falls back to `lp`.
-                const lp    = info?.v?.bid ?? info?.v?.lp;
+                // Use `lp` (last price) — TVC, FX, and Binance all display `lp`
+                // on the chart (single-price feeds). Avoid `bid` which on exchange
+                // feeds (Binance) is the best-bid order, not the last-trade price.
+                const lp    = info?.v?.lp;
                 const tvSym = info?.n as string | undefined;
                 if (typeof lp === "number" && lp > 0 && tvSym) {
                   const ourSym = TV_SYMBOLS_REVERSE[tvSym];
@@ -206,7 +207,7 @@ export function TradingViewChart({
           // {name:"quoteUpdate", data:{n:"...", v:{lp:4535.27}}}
           if (msg.name === "quoteUpdate" || msg.name === "quote_update") {
             const data  = msg.data ?? msg;
-            const lp    = data?.bid ?? data?.lp ?? data?.v?.bid ?? data?.v?.lp ?? data?.price;
+            const lp    = data?.lp ?? data?.v?.lp ?? data?.price;
             const tvSym = data?.n  ?? data?.symbol;
             if (typeof lp === "number" && lp > 0 && tvSym) {
               const ourSym = TV_SYMBOLS_REVERSE[tvSym as string];
@@ -217,7 +218,7 @@ export function TradingViewChart({
           // {m:"qsd", p:[session, {n:"...", v:{lp:...}}]}
           if (msg.m === "qsd" && Array.isArray(msg.p) && msg.p.length >= 2) {
             const info  = msg.p[1];
-            const lp    = info?.v?.bid ?? info?.v?.lp;
+            const lp    = info?.v?.lp;
             const tvSym = info?.n as string | undefined;
             if (typeof lp === "number" && lp > 0 && tvSym) {
               const ourSym = TV_SYMBOLS_REVERSE[tvSym];
@@ -231,7 +232,7 @@ export function TradingViewChart({
           try {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const msg = JSON.parse(raw) as any;
-            const lp  = msg?.bid ?? msg?.lp ?? msg?.price ?? msg?.data?.bid ?? msg?.data?.lp ?? msg?.v?.bid ?? msg?.v?.lp;
+            const lp  = msg?.lp ?? msg?.price ?? msg?.data?.lp ?? msg?.v?.lp;
             const tvSym = msg?.n ?? msg?.symbol ?? msg?.data?.n ?? msg?.data?.symbol;
             if (typeof lp === "number" && lp > 0 && tvSym) {
               const ourSym = TV_SYMBOLS_REVERSE[tvSym as string];
