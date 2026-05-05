@@ -366,6 +366,18 @@ export default function Terminal() {
     }
 
     const lotsN = parseLots(lots);
+
+    // ── Minimum lot size guard ────────────────────────────────────────────────
+    if (lotsN < 0.10) {
+      toast({
+        title: "Lot size too small",
+        description: "Minimum lot size is 0.10 to cover trading commissions.",
+        variant: "destructive",
+      });
+      setLots("0.10");
+      return;
+    }
+
     const slN = sl ? parseFloat(sl) : undefined;
     const tpN = tp ? parseFloat(tp) : undefined;
 
@@ -782,13 +794,13 @@ export default function Terminal() {
                   onChange={(e) => setLots(e.target.value.replace(/[^\d.]/g, ""))}
                   onBlur={(e) => {
                     const v = parseFloat(e.target.value);
-                    if (isNaN(v) || v < 0.01) { setLots("0.01"); return; }
+                    if (isNaN(v) || v < 0.10) { setLots("0.10"); return; }
                     setLots(Math.min(100, +v.toFixed(2)).toString());
                   }}
                   className="font-mono"
                 />
                 <div className="flex gap-1">
-                  {[0.01, 0.1, 0.5, 1].map((v) => (
+                  {[0.1, 0.5, 1, 2].map((v) => (
                     <button
                       key={v}
                       onClick={() => setLots(String(v))}

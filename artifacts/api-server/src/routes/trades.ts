@@ -114,6 +114,12 @@ router.post("/trades", async (req, res) => {
     const openPrice  = executionPrice(symbol, type);
     const commission = commissionPerTrade;
 
+    // ── Minimum lot size guard ────────────────────────────────────────────────
+    if (lots < 0.10) {
+      res.status(400).json({ error: "Minimum lot size is 0.10 to cover trading commissions." });
+      return;
+    }
+
     // ── SL/TP direction validation ────────────────────────────────────────────
     // Use the current mid-price (liveBid) as the reference — this is the same
     // price the client displays and what the execution engine monitors.
