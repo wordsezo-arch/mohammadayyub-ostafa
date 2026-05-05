@@ -112,42 +112,71 @@ function StatusDot({ status }: { status: string }) {
 
 // ── Balance Adjust Modal ──────────────────────────────────────────────────────
 
+type BalanceMode = "credit" | "debit" | "set";
+
 function AdjustBalanceModal({
   user, onClose, onSuccess,
 }: { user: UserRow; onClose: () => void; onSuccess: () => void }) {
   const { toast } = useToast();
-  const [direction, setDirection] = useState<"credit" | "debit">("credit");
-  const [amount, setAmount]       = useState("");
-  const [note, setNote]           = useState("");
+  const [mode, setMode]     = useState<BalanceMode>("set");
+  const [amount, setAmount] = useState("");
+  const [note, setNote]     = useState("");
+
+  const parsed     = parseFloat(amount);
+  const validNum   = !isNaN(parsed) && parsed >= 0;
+  const validSubmit = validNum && (mode === "set" ? parsed >= 0 : parsed > 0);
+
+  const newBalance =
+    mode === "credit" ? user.balance + parsed :
+    mode === "debit"  ? user.balance - parsed :
+    parsed;
+
+  const quickAmounts: number[] =
+    mode === "set" ? [100, 500, 1000, 2500, 5000, 10000] :
+                     [10, 50, 100, 500, 1000];
 
   const adjustMut = useMutation({
-    mutationFn: ({ dir, amt, nt }: { dir: "credit" | "debit"; amt: number; nt: string }) =>
-      apiFetch(`/api/admin/users/${user.id}/balance/adjust`, {
+    mutationFn: ({ md, amt, nt }: { md: BalanceMode; amt: number; nt: string }) => {
+      if (md === "set") {
+        return apiFetch(`/api/admin/users/${user.id}/balance/set`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ targetAmount: amt, note: nt }),
+        });
+      }
+      return apiFetch(`/api/admin/users/${user.id}/balance/adjust`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ direction: dir, amount: amt, note: nt }),
-      }),
-    onSuccess: () => {
-      toast({
-        title: direction === "credit" ? "Balance credited" : "Balance debited",
-        description: `$${parseFloat(amount).toFixed(2)} ${direction === "credit" ? "added to" : "removed from"} ${user.firstName ?? user.email ?? user.id}'s account.`,
+        body: JSON.stringify({ direction: md, amount: amt, note: nt }),
       });
+    },
+    onSuccess: () => {
+      const label = user.firstName ?? user.email ?? user.id.slice(0, 8);
+      const desc =
+        mode === "set"    ? `Balance set to $${parsed.toFixed(2)} for ${label}.` :
+        mode === "credit" ? `$${parsed.toFixed(2)} credited to ${label}.` :
+                            `$${parsed.toFixed(2)} debited from ${label}.`;
+      toast({ title: mode === "set" ? "Balance updated" : mode === "credit" ? "Balance credited" : "Balance debited", description: desc });
       onSuccess();
       onClose();
     },
     onError: (e: Error) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
-  const parsed = parseFloat(amount);
-  const valid  = !isNaN(parsed) && parsed > 0;
+  const modeConfig = {
+    credit: { label: "Credit",  Icon: Plus,  active: "bg-emerald-500/15 border-emerald-500/50 text-emerald-400", btn: "bg-emerald-600 hover:bg-emerald-500" },
+    debit:  { label: "Debit",   Icon: Minus, active: "bg-red-500/15 border-red-500/50 text-red-400",             btn: "bg-red-600 hover:bg-red-500" },
+    set:    { label: "Set To",  Icon: Edit3, active: "bg-blue-500/15 border-blue-500/50 text-blue-400",          btn: "bg-blue-600 hover:bg-blue-500" },
+  } as const;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-4" onClick={onClose}>
       <div className="w-full max-w-sm bg-card border border-border rounded-2xl overflow-hidden shadow-2xl" onClick={e => e.stopPropagation()}>
+        {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-border">
           <div className="flex items-center gap-2">
             <Edit3 className="h-4 w-4 text-primary" />
-            <span className="font-bold text-sm">Adjust Balance</span>
+            <span className="font-bold text-sm">Edit Balance</span>
           </div>
           <button onClick={onClose} className="h-7 w-7 rounded-md flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
             <X className="h-4 w-4" />
@@ -158,9 +187,10 @@ function AdjustBalanceModal({
           {/* User info */}
           <div className="flex items-center gap-3 p-3 rounded-lg bg-muted/40 border border-border/50">
             <Avatar user={user} />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="font-semibold text-sm truncate">{[user.firstName, user.lastName].filter(Boolean).join(" ") || "Unknown"}</p>
-              <p className="text-xs text-muted-foreground truncate">{user.email ?? user.id}</p>
+              <p className="text-xs text-muted-foreground truncate">{user.email ?? "—"}</p>
+              <p className="text-[10px] text-muted-foreground font-mono mt-0.5 truncate">ID: {user.id}</p>
             </div>
             <div className="ml-auto text-right shrink-0">
               <p className="text-xs text-muted-foreground">Balance</p>
@@ -168,41 +198,49 @@ function AdjustBalanceModal({
             </div>
           </div>
 
-          {/* Direction */}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              onClick={() => setDirection("credit")}
-              className={`flex items-center justify-center gap-2 py-2.5 rounded-lg border text-sm font-semibold transition-all ${direction === "credit" ? "bg-emerald-500/15 border-emerald-500/50 text-emerald-400" : "border-border text-muted-foreground hover:border-border/80 hover:text-foreground"}`}>
-              <Plus className="h-4 w-4" />Credit
-            </button>
-            <button
-              onClick={() => setDirection("debit")}
-              className={`flex items-center justify-center gap-2 py-2.5 rounded-lg border text-sm font-semibold transition-all ${direction === "debit" ? "bg-red-500/15 border-red-500/50 text-red-400" : "border-border text-muted-foreground hover:border-border/80 hover:text-foreground"}`}>
-              <Minus className="h-4 w-4" />Debit
-            </button>
+          {/* Mode selector: Set To / Credit / Debit */}
+          <div className="grid grid-cols-3 gap-1.5">
+            {(["set", "credit", "debit"] as BalanceMode[]).map(m => {
+              const { label, Icon, active } = modeConfig[m];
+              return (
+                <button
+                  key={m}
+                  onClick={() => { setMode(m); setAmount(""); }}
+                  className={`flex items-center justify-center gap-1.5 py-2 rounded-lg border text-xs font-semibold transition-all ${mode === m ? active : "border-border text-muted-foreground hover:border-border/80 hover:text-foreground"}`}>
+                  <Icon className="h-3.5 w-3.5" />{label}
+                </button>
+              );
+            })}
           </div>
 
-          {/* Amount */}
+          {mode === "set" && (
+            <p className="text-[11px] text-muted-foreground bg-muted/40 rounded-lg px-3 py-2 border border-border/50">
+              Sets the exact account balance. An adjustment transaction will be created automatically for the difference.
+            </p>
+          )}
+
+          {/* Amount input */}
           <div>
-            <label className="block text-xs text-muted-foreground mb-1.5 font-medium">Amount (USD)</label>
+            <label className="block text-xs text-muted-foreground mb-1.5 font-medium">
+              {mode === "set" ? "Target Balance (USD)" : "Amount (USD)"}
+            </label>
             <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">$</span>
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm font-medium">$</span>
               <input
                 type="number"
-                min="0.01"
+                min="0"
                 step="0.01"
                 placeholder="0.00"
                 value={amount}
                 onChange={e => setAmount(e.target.value)}
-                className="w-full pl-7 pr-3 py-2.5 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary"
+                className="w-full pl-7 pr-3 py-2.5 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary font-mono"
               />
             </div>
-            {/* Quick amounts */}
             <div className="flex gap-1.5 mt-2 flex-wrap">
-              {[10, 50, 100, 500, 1000].map(v => (
+              {quickAmounts.map(v => (
                 <button key={v} onClick={() => setAmount(v.toString())}
-                  className="text-xs px-2 py-1 rounded border border-border text-muted-foreground hover:text-foreground hover:border-primary/50 transition-colors">
-                  ${v}
+                  className="text-xs px-2.5 py-1 rounded-md border border-border text-muted-foreground hover:text-foreground hover:border-primary/50 transition-colors font-mono">
+                  ${v.toLocaleString()}
                 </button>
               ))}
             </div>
@@ -213,28 +251,35 @@ function AdjustBalanceModal({
             <label className="block text-xs text-muted-foreground mb-1.5 font-medium">Note (optional)</label>
             <input
               type="text"
-              placeholder="Reason for adjustment…"
+              placeholder={mode === "set" ? "e.g. Deposit received via USDT TRC20" : "Reason for adjustment…"}
               value={note}
               onChange={e => setNote(e.target.value)}
               className="w-full px-3 py-2.5 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary"
             />
           </div>
 
-          {/* Result preview */}
-          {valid && (
-            <div className={`rounded-lg p-3 border text-sm ${direction === "credit" ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400" : "bg-red-500/10 border-red-500/30 text-red-400"}`}>
-              New balance: <span className="font-mono font-bold">
-                ${(direction === "credit" ? user.balance + parsed : user.balance - parsed).toFixed(2)}
-              </span>
+          {/* Live preview */}
+          {validNum && (
+            <div className={`rounded-lg p-3 border text-sm flex items-center justify-between ${
+              mode === "credit" ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400" :
+              mode === "debit"  ? "bg-red-500/10 border-red-500/30 text-red-400" :
+                                  "bg-blue-500/10 border-blue-500/30 text-blue-400"
+            }`}>
+              <span className="text-xs opacity-80">New balance</span>
+              <span className="font-mono font-bold text-base">${newBalance.toFixed(2)}</span>
             </div>
           )}
 
           {/* Submit */}
           <button
-            disabled={!valid || adjustMut.isPending}
-            onClick={() => adjustMut.mutate({ dir: direction, amt: parsed, nt: note })}
-            className={`w-full py-3 rounded-lg font-semibold text-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed ${direction === "credit" ? "bg-emerald-600 hover:bg-emerald-500 text-white" : "bg-red-600 hover:bg-red-500 text-white"}`}>
-            {adjustMut.isPending ? "Processing…" : `${direction === "credit" ? "Credit" : "Debit"} $${valid ? parsed.toFixed(2) : "0.00"}`}
+            disabled={!validSubmit || adjustMut.isPending}
+            onClick={() => adjustMut.mutate({ md: mode, amt: parsed, nt: note })}
+            className={`w-full py-3 rounded-lg font-semibold text-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed text-white ${modeConfig[mode].btn}`}>
+            {adjustMut.isPending
+              ? "Processing…"
+              : mode === "set"
+                ? `Set Balance to $${validNum ? parsed.toFixed(2) : "0.00"}`
+                : `${mode === "credit" ? "Credit" : "Debit"} $${validNum ? parsed.toFixed(2) : "0.00"}`}
           </button>
         </div>
       </div>
@@ -560,7 +605,7 @@ export default function AdminUsers() {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
           <input
             type="text"
-            placeholder="Search by name or email…"
+            placeholder="Search by name, email or user ID…"
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="w-full pl-9 pr-4 py-2.5 rounded-lg border border-border bg-card text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary placeholder:text-muted-foreground"

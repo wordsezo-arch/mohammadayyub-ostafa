@@ -13,7 +13,7 @@
 import { db, tradesTable, transactionsTable } from "@workspace/db";
 import { eq, and, isNull } from "drizzle-orm";
 
-export const INITIAL_BALANCE = 10_000.00;
+export const INITIAL_BALANCE = 0.00;
 export const TX_FEE = 1.00;
 
 export function contractSize(symbol: string): number {

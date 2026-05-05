@@ -258,6 +258,51 @@ router.post("/admin/users/:id/balance/adjust", adminMiddleware, async (req, res)
   }
 });
 
+// POST /admin/users/:id/balance/set
+// Sets the user's balance to an exact absolute amount by computing the
+// difference and inserting a single completed admin_adjustment transaction.
+router.post("/admin/users/:id/balance/set", adminMiddleware, async (req, res) => {
+  const userId = req.params.id as string;
+  const { targetAmount: rawTarget, note } = req.body as Record<string, unknown>;
+  const targetAmount = parseFloat(String(rawTarget ?? ""));
+
+  if (isNaN(targetAmount) || targetAmount < 0) {
+    res.status(400).json({ error: "targetAmount must be a non-negative number" }); return;
+  }
+
+  const { balance: currentBalance } = await computeBalance(userId);
+  const diff = +(targetAmount - currentBalance).toFixed(2);
+
+  if (Math.abs(diff) < 0.01) {
+    // Already at target — return a synthetic no-op response
+    res.json({ message: "Balance already at target", balance: currentBalance }); return;
+  }
+
+  const isCredit = diff > 0;
+  const noteStr  = typeof note === "string" && note.trim()
+    ? `Admin set balance: ${note.trim()}`
+    : `Admin set balance to $${targetAmount.toFixed(2)}`;
+
+  try {
+    const [tx] = await db.insert(transactionsTable).values({
+      userId,
+      type:     isCredit ? "deposit" : "withdrawal",
+      method:   "admin_adjustment" as "crypto_trc20",
+      amount:   Math.abs(diff).toFixed(2),
+      fee:      "0.00",
+      currency: "USD",
+      status:   "completed",
+      note:     noteStr,
+    }).returning();
+
+    req.log.info({ userId, targetAmount, currentBalance, diff, txId: tx.id }, "Admin set balance");
+    res.status(201).json(formatTx(tx));
+  } catch (err) {
+    req.log.error({ err }, "Admin: error setting balance");
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
 // ── Price Offset API ──────────────────────────────────────────────────────────
 
 router.get("/admin/price-offsets", adminMiddleware, (_req, res) => {
