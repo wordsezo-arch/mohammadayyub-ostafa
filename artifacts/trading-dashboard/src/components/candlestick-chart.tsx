@@ -21,6 +21,14 @@ interface Candle {
   volume: number;
 }
 
+export interface ExtraLine {
+  price: number;
+  color: string;
+  title: string;
+  lineStyle?: LineStyle;
+  lineWidth?: 1 | 2 | 3 | 4;
+}
+
 interface CandlestickChartProps {
   candles: Candle[];
   livePrice?: number | null;
@@ -29,6 +37,8 @@ interface CandlestickChartProps {
   tp?: number | null;
   onSlChange?: (price: number) => void;
   onTpChange?: (price: number) => void;
+  /** Fixed (non-draggable) price lines — e.g. open trade entry / SL / TP */
+  extraLines?: ExtraLine[];
 }
 
 function toUTC(iso: string): UTCTimestamp {
@@ -66,6 +76,7 @@ const DRAG_THRESHOLD = 10; // px
 export function CandlestickChart({
   candles, livePrice, symbol,
   sl, tp, onSlChange, onTpChange,
+  extraLines,
 }: CandlestickChartProps) {
   const containerRef  = useRef<HTMLDivElement>(null);
   const chartRef      = useRef<IChartApi | null>(null);
@@ -75,6 +86,8 @@ export function CandlestickChart({
 
   const slLineRef = useRef<IPriceLine | null>(null);
   const tpLineRef = useRef<IPriceLine | null>(null);
+  // Extra lines keyed by index; cleared and rebuilt on each extraLines change
+  const extraLineRefs = useRef<IPriceLine[]>([]);
 
   // Stable refs for drag handlers (avoid stale closures)
   const slRef         = useRef(sl);
@@ -228,12 +241,13 @@ export function CandlestickChart({
       el.removeEventListener("mouseleave",   handleMouseLeave);
       ro.disconnect();
       chart.remove();
-      chartRef.current     = null;
-      candleSerRef.current = null;
-      volSerRef.current    = null;
+      chartRef.current      = null;
+      candleSerRef.current  = null;
+      volSerRef.current     = null;
       liveCandleRef.current = null;
-      slLineRef.current    = null;
-      tpLineRef.current    = null;
+      slLineRef.current     = null;
+      tpLineRef.current     = null;
+      extraLineRefs.current = [];
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // only run once
@@ -316,6 +330,33 @@ export function CandlestickChart({
       }
     }
   }, [tp]);
+
+  // ── Extra (fixed) price lines for open positions ───────────────────────────
+  useEffect(() => {
+    const ser = candleSerRef.current;
+    if (!ser) return;
+
+    // Remove all previous extra lines
+    for (const line of extraLineRefs.current) {
+      try { ser.removePriceLine(line); } catch { /* already removed */ }
+    }
+    extraLineRefs.current = [];
+
+    if (!extraLines?.length) return;
+
+    for (const cfg of extraLines) {
+      const line = ser.createPriceLine({
+        price:            cfg.price,
+        color:            cfg.color,
+        lineWidth:        cfg.lineWidth ?? 1,
+        lineStyle:        cfg.lineStyle ?? LineStyle.Solid,
+        axisLabelVisible: true,
+        title:            cfg.title,
+      });
+      extraLineRefs.current.push(line);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [extraLines]);
 
   return (
     <div

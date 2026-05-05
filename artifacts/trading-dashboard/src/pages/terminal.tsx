@@ -1,10 +1,11 @@
 import { useState, useMemo, useRef, useEffect } from "react";
 import {
   useGetTrades, getGetTradesQueryKey,
+  useGetCandles, getGetCandlesQueryKey,
   useOpenTrade, useCloseTrade,
 } from "@workspace/api-client-react";
 import { useTradingContext } from "@/contexts/trading-context";
-import { TradingViewChart, PositionLine } from "@/components/tradingview-chart";
+import { CandlestickChart, type ExtraLine } from "@/components/candlestick-chart";
 import { ArrowUp, ArrowDown, Minus, X, Wifi, WifiOff, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -105,9 +106,10 @@ function quickOffsetsFor(symbol: string): [number, number, number] {
 export default function Terminal() {
   const { prices, watchlist, connected, activeSymbol, setActiveSymbol } = useTradingContext();
 
-  const [lots, setLots] = useState("0.1");
-  const [sl,   setSl]   = useState("");
-  const [tp,   setTp]   = useState("");
+  const [lots,           setLots]           = useState("0.1");
+  const [sl,             setSl]             = useState("");
+  const [tp,             setTp]             = useState("");
+  const [chartTimeframe, setChartTimeframe] = useState<"M1"|"M5"|"M15"|"M30"|"H1"|"H4"|"D1">("M15");
 
   const queryClient = useQueryClient();
   const { toast }   = useToast();
@@ -146,6 +148,13 @@ export default function Terminal() {
   const { data: trades, isLoading: tradesLoading } = useGetTrades({
     query: { queryKey: getGetTradesQueryKey(), refetchInterval: 2000 },
   });
+
+  // ── Real OHLCV candles (refetch every 60 s, symbol/timeframe keyed) ──────
+  const { data: candles = [] } = useGetCandles(
+    activeSymbol,
+    { timeframe: chartTimeframe },
+    { query: { queryKey: getGetCandlesQueryKey(activeSymbol, { timeframe: chartTimeframe }), refetchInterval: 60_000 } },
+  );
 
   const openTrade  = useOpenTrade();
   const closeTrade = useCloseTrade();
@@ -262,39 +271,24 @@ export default function Terminal() {
     return { buy: calc("buy"), sell: calc("sell") };
   }, [sl, tp, lots, livePrice, contractSize]);
 
-  // ── Position lines for TradingView chart ─────────────────────────────────
+  // ── Extra price lines for CandlestickChart (open positions) ─────────────
   // Entry = solid, SL = dashed orange, TP = dashed blue
-  const positionLines = useMemo<PositionLine[]>(() => {
+  const extraLines = useMemo<ExtraLine[]>(() => {
     if (!trades?.length) return [];
-    const lines: PositionLine[] = [];
+    const lines: ExtraLine[] = [];
     for (const trade of trades.filter((t) => t.symbol === activeSymbol)) {
-      // Entry line — green for buy, red for sell
       lines.push({
         price:     trade.openPrice,
         color:     trade.type === "buy" ? "#22c55e" : "#ef4444",
-        label:     `${trade.type.toUpperCase()} ${trade.lots.toFixed(2)}L @ ${fmt(trade.openPrice)}`,
+        title:     `${trade.type.toUpperCase()} ${trade.lots.toFixed(2)}L @ ${fmt(trade.openPrice)}`,
         lineStyle: 0,
         lineWidth: 2,
       });
-      // Stop Loss — dashed orange
       if (trade.stopLoss != null) {
-        lines.push({
-          price:     trade.stopLoss,
-          color:     "#f97316",
-          label:     `SL @ ${fmt(trade.stopLoss)}`,
-          lineStyle: 2,
-          lineWidth: 1,
-        });
+        lines.push({ price: trade.stopLoss,   color: "#f97316", title: `SL @ ${fmt(trade.stopLoss)}`,   lineStyle: 2, lineWidth: 1 });
       }
-      // Take Profit — dashed blue
       if (trade.takeProfit != null) {
-        lines.push({
-          price:     trade.takeProfit,
-          color:     "#3b82f6",
-          label:     `TP @ ${fmt(trade.takeProfit)}`,
-          lineStyle: 2,
-          lineWidth: 1,
-        });
+        lines.push({ price: trade.takeProfit, color: "#3b82f6", title: `TP @ ${fmt(trade.takeProfit)}`, lineStyle: 2, lineWidth: 1 });
       }
     }
     return lines;
@@ -401,14 +395,36 @@ export default function Terminal() {
                 )}
               </div>
 
-              <span className="text-xs text-muted-foreground hidden sm:inline">
-                Use the chart toolbar to add indicators &amp; drawing tools
-              </span>
+              {/* Timeframe selector */}
+              <div className="flex items-center gap-0.5 flex-shrink-0">
+                {(["M1","M5","M15","M30","H1","H4","D1"] as const).map((tf) => (
+                  <button
+                    key={tf}
+                    onClick={() => setChartTimeframe(tf)}
+                    className={`text-xs px-2 py-1 rounded transition-colors font-mono ${
+                      chartTimeframe === tf
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground hover:bg-muted"
+                    }`}
+                  >
+                    {tf}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {/* TradingView Advanced Chart */}
+            {/* CandlestickChart — same live price as the order buttons (gap = 0) */}
             <div className="flex-1 relative min-h-[400px]">
-              <TradingViewChart symbol={activeSymbol} positionLines={positionLines} />
+              <CandlestickChart
+                candles={candles}
+                livePrice={livePrice?.bid ?? null}
+                symbol={activeSymbol}
+                sl={sl ? parseFloat(sl) || null : null}
+                tp={tp ? parseFloat(tp) || null : null}
+                onSlChange={(p) => setSl(p.toFixed(pricePrecision))}
+                onTpChange={(p) => setTp(p.toFixed(pricePrecision))}
+                extraLines={extraLines}
+              />
             </div>
           </div>
 
