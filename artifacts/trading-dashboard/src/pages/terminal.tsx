@@ -103,7 +103,7 @@ function quickOffsetsFor(symbol: string): [number, number, number] {
 }
 
 export default function Terminal() {
-  const { prices, watchlist, connected, activeSymbol, setActiveSymbol } = useTradingContext();
+  const { prices, watchlist, connected, activeSymbol, setActiveSymbol, offsets } = useTradingContext();
 
   const [lots, setLots] = useState("0.1");
   const [sl,   setSl]   = useState("");
@@ -114,25 +114,34 @@ export default function Terminal() {
 
   const livePrice = prices[activeSymbol] ?? null;
 
+  // ── Offset-adjusted displayed price ──────────────────────────────────────
+  // Use raw (pre-offset) price from WebSocket + current admin offset so the
+  // buttons reflect offset changes immediately without waiting for the next
+  // Yahoo Finance poll. Falls back to bid if raw is not yet available.
+  const currentOffset  = offsets[activeSymbol] ?? 0;
+  const rawBid         = livePrice != null
+    ? +((livePrice.raw ?? livePrice.bid) + currentOffset).toFixed(livePrice.raw != null ? dp(livePrice.raw) : dp(livePrice.bid))
+    : null;
+
   // Smooth animated price for buttons / header — counts to each new value
   // over 300 ms so the display moves continuously rather than jumping.
-  const pricePrecision = livePrice?.bid != null ? dp(livePrice.bid) : 2;
-  const animatedBid    = useAnimatedNumber(livePrice?.bid ?? null, pricePrecision);
+  const pricePrecision = rawBid != null ? dp(rawBid) : (livePrice?.bid != null ? dp(livePrice.bid) : 2);
+  const animatedBid    = useAnimatedNumber(rawBid, pricePrecision);
 
-  // Flash animation on price tick (uses raw bid, not animated, for accuracy)
+  // Flash animation on price tick
   const prevBidRef = useRef<number | null>(null);
   const [flash, setFlash] = useState<"up" | "down" | null>(null);
   useEffect(() => {
-    if (!livePrice) return undefined;
-    if (prevBidRef.current === null) { prevBidRef.current = livePrice.bid; return undefined; }
-    if (livePrice.bid !== prevBidRef.current) {
-      setFlash(livePrice.bid > prevBidRef.current ? "up" : "down");
-      prevBidRef.current = livePrice.bid;
+    if (rawBid == null) return undefined;
+    if (prevBidRef.current === null) { prevBidRef.current = rawBid; return undefined; }
+    if (rawBid !== prevBidRef.current) {
+      setFlash(rawBid > prevBidRef.current ? "up" : "down");
+      prevBidRef.current = rawBid;
       const t = setTimeout(() => setFlash(null), 400);
       return () => clearTimeout(t);
     }
     return undefined;
-  }, [livePrice]);
+  }, [rawBid]);
 
   // Reset SL/TP on symbol change
   useEffect(() => {
@@ -246,7 +255,7 @@ export default function Terminal() {
     const lotsN = Math.min(100, Math.max(0.01, +parseFloat(lots || "0").toFixed(2)));
     const slN   = parseFloat(sl   || "0");
     const tpN   = parseFloat(tp   || "0");
-    const entry = livePrice?.bid ?? 0;
+    const entry = rawBid ?? livePrice?.bid ?? 0;
     if (!entry || !lotsN || !slN || !tpN) return null;
 
     const calc = (type: "buy" | "sell") => {
@@ -369,7 +378,7 @@ export default function Terminal() {
                         flash === "up" ? "text-success" : flash === "down" ? "text-destructive" : ""
                       }`}
                     >
-                      {fmt(animatedBid ?? livePrice.bid)}
+                      {fmt(animatedBid ?? rawBid ?? livePrice.bid)}
                     </span>
                     <span
                       className={`text-xs font-medium px-2 py-0.5 rounded shrink-0 ${
@@ -415,7 +424,7 @@ export default function Terminal() {
                   >
                     <span className="text-xs text-muted-foreground group-hover:text-destructive-foreground uppercase mb-1 tracking-wide font-semibold transition-colors">Sell</span>
                     <span className={`text-base font-mono font-bold text-destructive group-hover:text-destructive-foreground transition-colors ${flash === "down" ? "opacity-50" : ""}`}>
-                      {fmt(animatedBid ?? livePrice.bid)}
+                      {fmt(animatedBid ?? rawBid ?? livePrice.bid)}
                     </span>
                   </button>
                   <button
@@ -425,7 +434,7 @@ export default function Terminal() {
                   >
                     <span className="text-xs text-muted-foreground group-hover:text-success-foreground uppercase mb-1 tracking-wide font-semibold transition-colors">Buy</span>
                     <span className={`text-base font-mono font-bold text-success group-hover:text-success-foreground transition-colors ${flash === "up" ? "opacity-50" : ""}`}>
-                      {fmt(animatedBid ?? livePrice.bid)}
+                      {fmt(animatedBid ?? rawBid ?? livePrice.bid)}
                     </span>
                   </button>
                 </div>
@@ -472,7 +481,7 @@ export default function Terminal() {
                 </div>
                 <Input
                   type="text" inputMode="decimal"
-                  placeholder={livePrice ? `e.g. ${fmt(livePrice.bid - quickOffsets[1])}` : "Price"}
+                  placeholder={livePrice ? `e.g. ${fmt((rawBid ?? livePrice.bid) - quickOffsets[1])}` : "Price"}
                   value={sl}
                   onChange={(e) => setSl(e.target.value.replace(/[^\d.]/g, ""))}
                   className="font-mono text-destructive placeholder:text-muted-foreground/50"
@@ -482,7 +491,7 @@ export default function Terminal() {
                     {quickOffsets.map((offset) => (
                       <div key={offset} className="flex gap-1">
                         <button
-                          onClick={() => setSl(fmt(livePrice.bid - offset))}
+                          onClick={() => setSl(fmt((rawBid ?? livePrice.bid) - offset))}
                           className="text-xs px-2 py-0.5 rounded border border-destructive/30 text-destructive hover:bg-destructive/10 transition-colors"
                         >
                           −{fmt(offset)}
@@ -505,7 +514,7 @@ export default function Terminal() {
                 </div>
                 <Input
                   type="text" inputMode="decimal"
-                  placeholder={livePrice ? `e.g. ${fmt(livePrice.bid + quickOffsets[1])}` : "Price"}
+                  placeholder={livePrice ? `e.g. ${fmt((rawBid ?? livePrice.bid) + quickOffsets[1])}` : "Price"}
                   value={tp}
                   onChange={(e) => setTp(e.target.value.replace(/[^\d.]/g, ""))}
                   className="font-mono text-success placeholder:text-muted-foreground/50"
@@ -515,7 +524,7 @@ export default function Terminal() {
                     {quickOffsets.map((offset) => (
                       <div key={offset} className="flex gap-1">
                         <button
-                          onClick={() => setTp(fmt(livePrice.bid + offset))}
+                          onClick={() => setTp(fmt((rawBid ?? livePrice.bid) + offset))}
                           className="text-xs px-2 py-0.5 rounded border border-success/30 text-success hover:bg-success/10 transition-colors"
                         >
                           +{fmt(offset)}

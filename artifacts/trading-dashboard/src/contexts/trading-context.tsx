@@ -11,8 +11,9 @@ import {
 export interface WsSymbolPrice {
   symbol:    string;
   name:      string;
-  bid:       number;
+  bid:       number;   // raw + current server offset
   ask:       number;
+  raw:       number;   // price direct from data source, NO offset applied
   spread:    number;
   change:    number;
   changePct: number;
@@ -29,6 +30,8 @@ interface TradingContextValue {
   connected:       boolean;
   activeSymbol:    string;
   setActiveSymbol: (s: string) => void;
+  /** Current admin price offsets, fetched every 5 s. Key = symbol, value = offset. */
+  offsets:         Record<string, number>;
 }
 
 const TradingContext = createContext<TradingContextValue | null>(null);
@@ -59,6 +62,7 @@ export function TradingProvider({ children }: { children: ReactNode }) {
   const [prices,      setPrices]      = useState<Record<string, WsSymbolPrice>>({});
   const [connected,   setConnected]   = useState(false);
   const [activeSymbol, setActiveSymbol] = useState("XAUUSD");
+  const [offsets,     setOffsets]     = useState<Record<string, number>>({});
 
   const wsRef          = useRef<WebSocket | null>(null);
   const retryRef       = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -181,10 +185,25 @@ export function TradingProvider({ children }: { children: ReactNode }) {
     };
   }, [connect, startFallback, stopFallback]);
 
+  // ── Offset polling: fetch admin price offsets every 5 s ──────────────────
+  // This ensures the terminal always has the latest offset to apply client-side,
+  // so buttons reflect changes the moment the admin hits Apply — no page refresh.
+  useEffect(() => {
+    const fetchOffsets = () => {
+      fetch("/api/admin/price-offsets", { credentials: "include" })
+        .then(r => r.ok ? r.json() as Promise<Record<string, number>> : Promise.resolve({}))
+        .then(data => setOffsets(data))
+        .catch(() => {/* ignore — server may return 401 for non-admins */});
+    };
+    fetchOffsets();
+    const id = setInterval(fetchOffsets, 5_000);
+    return () => clearInterval(id);
+  }, []);
+
   const watchlist = Object.values(prices);
 
   return (
-    <TradingContext.Provider value={{ prices, watchlist, connected, activeSymbol, setActiveSymbol }}>
+    <TradingContext.Provider value={{ prices, watchlist, connected, activeSymbol, setActiveSymbol, offsets }}>
       {children}
     </TradingContext.Provider>
   );

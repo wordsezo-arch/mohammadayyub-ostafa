@@ -131,6 +131,14 @@ function connectBinance(): void {
   ws.on("error", (err) => logger.warn({ err }, "Binance stream error"));
 }
 
+// ── Immediate offset reapply — called by admin route on offset change ─────────
+// Re-runs applyPrice() using the current raw BASE price so liveBid and the
+// WebSocket broadcast reflect the new offset without waiting for the next poll.
+export function reapplyOffset(symbol: string): void {
+  const raw = BASE[symbol];
+  if (raw && raw > 0) applyPrice(symbol, raw);
+}
+
 // ── Public initialiser ────────────────────────────────────────────────────────
 
 export function startLivePriceFeed(): void {

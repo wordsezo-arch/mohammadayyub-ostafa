@@ -53,6 +53,7 @@ function buildPayload(): string {
 
     return {
       symbol, name, bid, ask,
+      raw:      +base.toFixed(dp),   // unmodified price from data source (no offset)
       spread:   0,
       change,   changePct,
       prev,

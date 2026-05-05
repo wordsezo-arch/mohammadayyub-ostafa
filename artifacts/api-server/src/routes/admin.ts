@@ -3,6 +3,7 @@ import { db, transactionsTable } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
 import { adminMiddleware } from "../middlewares/adminMiddleware";
 import { priceOffsets, setOffset, SYMBOLS_CONFIG } from "../lib/prices";
+import { reapplyOffset } from "../lib/priceFeed";
 
 const router = Router();
 
@@ -127,6 +128,7 @@ router.put("/admin/price-offsets/:symbol", adminMiddleware, (req, res) => {
   }
 
   setOffset(symbol, offset);
+  reapplyOffset(symbol);   // immediately push new price via WebSocket (no 10 s delay)
   req.log.info({ symbol, offset }, "Admin: price offset updated");
   res.json({ symbol, offset });
 });
