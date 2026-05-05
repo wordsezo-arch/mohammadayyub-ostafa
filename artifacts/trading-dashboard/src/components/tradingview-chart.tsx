@@ -35,14 +35,35 @@ export interface PositionLine {
 
 // ── Symbol mapping ────────────────────────────────────────────────────────────
 
+/**
+ * TV symbol → TradingView symbol mapping.
+ *
+ * Each symbol is pinned to the EXACT same data source our backend uses so
+ * the chart price and the BUY/SELL button price are always in sync:
+ *
+ *   BTCUSD / ETHUSD  →  BINANCE:BTCUSDT / BINANCE:ETHUSDT
+ *                        (backend: Binance WebSocket miniTicker)
+ *
+ *   EURUSD / GBPUSD  →  OANDA:EURUSD / OANDA:GBPUSD
+ *                        (backend: Yahoo Finance EURUSD=X / GBPUSD=X, ~5 s)
+ *
+ *   US30             →  CBOT:YM1!
+ *                        (backend: Yahoo Finance YM=F — same Dow mini-futures contract)
+ *
+ *   XAUUSD / XAGUSD  →  TVC:GOLD / TVC:SILVER
+ *                        (backend: Stooq spot CSV — tracks TVC:GOLD within $1-2)
+ *
+ *   USDJPY           →  OANDA:USDJPY
+ *                        (backend: Yahoo Finance USDJPY=X, ~5 s)
+ */
 const TV_SYMBOLS: Record<string, string> = {
   XAUUSD: "TVC:GOLD",
-  BTCUSD: "COINBASE:BTCUSD",
-  EURUSD: "FX:EURUSD",
-  GBPUSD: "FX:GBPUSD",
-  ETHUSD: "COINBASE:ETHUSD",
-  US30:   "FOREXCOM:US30",
-  USDJPY: "FX:USDJPY",
+  BTCUSD: "BINANCE:BTCUSDT",
+  EURUSD: "OANDA:EURUSD",
+  GBPUSD: "OANDA:GBPUSD",
+  ETHUSD: "BINANCE:ETHUSDT",
+  US30:   "CBOT:YM1!",
+  USDJPY: "OANDA:USDJPY",
   XAGUSD: "TVC:SILVER",
 };
 

@@ -117,34 +117,36 @@ async function pollUS30(): Promise<void> {
   } catch { /* ignore */ }
 }
 
-// ── Source 2: ExchangeRate API — EURUSD / GBPUSD / USDJPY ────────────────────
-// https://open.er-api.com/v6/latest/USD
-// Returns { rates: { EUR: 0.856, GBP: 0.739, JPY: 157.24 } }
-// USD is base, so EURUSD = 1/rates.EUR, GBPUSD = 1/rates.GBP, USDJPY = rates.JPY
+// ── Source 2: Yahoo Finance v8/chart — EURUSD / GBPUSD / USDJPY ──────────────
+// Uses the same endpoint as US30 (YM=F) but with forex tickers:
+//   EURUSD=X, GBPUSD=X, USDJPY=X
+// Yahoo Finance tracks the OANDA/interbank spot rate — exactly what
+// TradingView's OANDA:EURUSD / OANDA:GBPUSD / OANDA:USDJPY symbols show.
+// Polled every 5 s (same cadence as US30) so button prices stay tight to chart.
 
-type ErApiResponse = { rates?: Record<string, number> };
+const FOREX_TICKERS: Array<[string, string]> = [
+  ["EURUSD", "EURUSD%3DX"],
+  ["GBPUSD", "GBPUSD%3DX"],
+  ["USDJPY", "USDJPY%3DX"],
+];
 
 async function pollForex(): Promise<void> {
-  const res = await safeFetch("https://open.er-api.com/v6/latest/USD");
-  if (!res) return;
-  try {
-    const data  = await res.json() as ErApiResponse;
-    const rates = data?.rates;
-    if (!rates) return;
-
-    const derived: Record<string, number | undefined> = {
-      EURUSD: rates["EUR"] ? 1 / rates["EUR"] : undefined,
-      GBPUSD: rates["GBP"] ? 1 / rates["GBP"] : undefined,
-      USDJPY: rates["JPY"],
-    };
-
-    for (const [sym, price] of Object.entries(derived)) {
-      if (price != null) {
-        applyPrice(sym, price);
-        logger.debug({ sym, price }, "ExchangeRate API update");
-      }
-    }
-  } catch { /* ignore */ }
+  await Promise.all(
+    FOREX_TICKERS.map(async ([sym, ticker]) => {
+      const res = await safeFetch(
+        `https://query1.finance.yahoo.com/v8/finance/chart/${ticker}?interval=1m&range=1d&includePrePost=false`,
+      );
+      if (!res) return;
+      try {
+        const data  = await res.json() as YfChart;
+        const price = data?.chart?.result?.[0]?.meta?.regularMarketPrice;
+        if (price) {
+          applyPrice(sym, price);
+          logger.debug({ sym, price }, "Yahoo Finance forex update");
+        }
+      } catch { /* ignore */ }
+    }),
+  );
 }
 
 // ── Source 3: Binance WebSocket — BTCUSD / ETHUSD ───────────────────────────
@@ -193,10 +195,10 @@ export function startLivePriceFeed(): void {
 
   setInterval(() => void pollGoldSilver(), 5_000);
   setInterval(() => void pollUS30(),       5_000);
-  setInterval(() => void pollForex(),     30_000);
+  setInterval(() => void pollForex(),      5_000);  // Yahoo Finance EURUSD=X / GBPUSD=X / USDJPY=X
 
   // Real-time BTC / ETH via Binance WebSocket (~1 s latency)
   connectBinance();
 
-  logger.info("Live price feed started (Stooq 5 s [Gold/Silver SPOT] + Yahoo 5 s [US30] + ExchangeRate 30 s [Forex] + Binance WS [BTC/ETH])");
+  logger.info("Live price feed started (Stooq 5 s [Gold/Silver SPOT] + Yahoo 5 s [US30 + Forex] + Binance WS [BTC/ETH])");
 }
