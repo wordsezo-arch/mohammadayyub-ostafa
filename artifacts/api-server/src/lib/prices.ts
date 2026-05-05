@@ -49,9 +49,16 @@ export function priceDp(price: number): number {
   return price > 100 ? 2 : 5;
 }
 
-/** Contract size (units per 1 lot) for P&L calculation */
+/**
+ * Contract size (units per 1 standard lot) for P&L calculation.
+ *
+ * XAUUSD / XAGUSD: 10 oz per lot → 0.10 lot = $1 P&L per $1 price move
+ * BTC / ETH:       1 coin per lot (fractional lots apply directly)
+ * US30:            1 index unit per lot
+ * Forex pairs:     100,000 units per lot (standard forex lot)
+ */
 export function contractSizeFor(symbol: string): number {
-  if (symbol === "XAUUSD" || symbol === "XAGUSD") return 100;
+  if (symbol === "XAUUSD" || symbol === "XAGUSD") return 10;
   if (symbol === "BTCUSD" || symbol === "ETHUSD") return 1;
   if (symbol === "US30")                          return 1;
   return 100_000; // forex pairs

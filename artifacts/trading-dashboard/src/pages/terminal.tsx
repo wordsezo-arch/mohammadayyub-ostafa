@@ -80,9 +80,12 @@ const fmtPnl = (v: number) =>
 // Watchlist display order — must match SYMBOLS in api-server/src/index.ts
 const ORDER = ["XAUUSD", "BTCUSD", "EURUSD", "GBPUSD", "ETHUSD", "US30"];
 
-/** Contract size per symbol (units per lot) */
+/**
+ * Contract size (units per 1 standard lot) — must match api-server/src/lib/prices.ts.
+ * XAUUSD/XAGUSD: 10 oz/lot → 0.10 lot = $1 P&L per $1 move
+ */
 function contractSizeFor(symbol: string): number {
-  if (symbol === "XAUUSD" || symbol === "XAGUSD") return 100;      // oz
+  if (symbol === "XAUUSD" || symbol === "XAGUSD") return 10;       // oz
   if (symbol === "BTCUSD" || symbol === "ETHUSD") return 1;        // coin
   if (symbol === "US30")                          return 1;        // index
   return 100_000;                                                   // forex
