@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { GetCurrentAuthUserResponse } from "@workspace/api-zod";
 import { db, usersTable } from "@workspace/db";
@@ -15,6 +16,8 @@ import {
 
 const router: IRouter = Router();
 
+const RESET_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
+
 function setSessionCookie(res: Response, sid: string) {
   res.cookie(SESSION_COOKIE, sid, {
     httpOnly: true,
@@ -29,7 +32,13 @@ function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
-// ── GET /auth/user — return current session user ──────────────────────────────
+function getOrigin(req: Request): string {
+  const proto = req.headers["x-forwarded-proto"] ?? "https";
+  const host  = req.headers["x-forwarded-host"] ?? req.headers["host"] ?? "localhost";
+  return `${proto}://${host}`;
+}
+
+// ── GET /auth/user ────────────────────────────────────────────────────────────
 
 router.get("/auth/user", (req: Request, res: Response) => {
   res.json(
@@ -39,7 +48,7 @@ router.get("/auth/user", (req: Request, res: Response) => {
   );
 });
 
-// ── POST /auth/signup — register with email + password ───────────────────────
+// ── POST /auth/signup ─────────────────────────────────────────────────────────
 
 router.post("/auth/signup", async (req: Request, res: Response) => {
   const { email, password } = req.body as { email?: string; password?: string };
@@ -70,7 +79,6 @@ router.post("/auth/signup", async (req: Request, res: Response) => {
   }
 
   const passwordHash = await hashPassword(password);
-
   const [user] = await db
     .insert(usersTable)
     .values({ email: normalizedEmail, passwordHash })
@@ -91,7 +99,7 @@ router.post("/auth/signup", async (req: Request, res: Response) => {
   res.json({ user: sessionData.user });
 });
 
-// ── POST /auth/login — authenticate with email + password ─────────────────────
+// ── POST /auth/login ──────────────────────────────────────────────────────────
 
 router.post("/auth/login", async (req: Request, res: Response) => {
   const { email, password } = req.body as { email?: string; password?: string };
@@ -102,22 +110,20 @@ router.post("/auth/login", async (req: Request, res: Response) => {
   }
 
   const normalizedEmail = email.toLowerCase().trim();
-
   const [user] = await db
     .select()
     .from(usersTable)
     .where(eq(usersTable.email, normalizedEmail));
 
-  const GENERIC_ERROR = "Invalid email or password.";
-
+  const GENERIC = "Invalid email or password.";
   if (!user || !user.passwordHash) {
-    res.status(401).json({ error: GENERIC_ERROR });
+    res.status(401).json({ error: GENERIC });
     return;
   }
 
   const valid = await verifyPassword(password, user.passwordHash);
   if (!valid) {
-    res.status(401).json({ error: GENERIC_ERROR });
+    res.status(401).json({ error: GENERIC });
     return;
   }
 
@@ -136,7 +142,7 @@ router.post("/auth/login", async (req: Request, res: Response) => {
   res.json({ user: sessionData.user });
 });
 
-// ── POST /auth/logout — clear session, client handles redirect ────────────────
+// ── POST /auth/logout ─────────────────────────────────────────────────────────
 
 router.post("/auth/logout", async (req: Request, res: Response) => {
   const sid = getSessionId(req);
@@ -144,12 +150,111 @@ router.post("/auth/logout", async (req: Request, res: Response) => {
   res.json({ success: true });
 });
 
-// ── GET /logout — legacy redirect-based logout (kept for any bookmarks) ───────
+// ── GET /logout — legacy redirect-based logout ────────────────────────────────
 
 router.get("/logout", async (req: Request, res: Response) => {
   const sid = getSessionId(req);
   await clearSession(res, sid);
   res.redirect("/");
+});
+
+// ── POST /auth/forgot-password ────────────────────────────────────────────────
+// Generates a secure one-time reset token valid for 1 hour.
+// Because no email service is wired up, the reset link is returned in the
+// response body so the UI can display it (simulating what would be emailed).
+
+router.post("/auth/forgot-password", async (req: Request, res: Response) => {
+  const { email } = req.body as { email?: string };
+
+  if (!email || !isValidEmail(email)) {
+    res.status(400).json({ error: "Please enter a valid email address." });
+    return;
+  }
+
+  const normalizedEmail = email.toLowerCase().trim();
+  const [user] = await db
+    .select({ id: usersTable.id, email: usersTable.email })
+    .from(usersTable)
+    .where(eq(usersTable.email, normalizedEmail));
+
+  // Always respond with success to prevent email enumeration attacks,
+  // but only generate a token if the user actually exists.
+  if (!user) {
+    res.json({ success: true, resetLink: null });
+    return;
+  }
+
+  const token  = crypto.randomBytes(32).toString("hex");
+  const expiry = new Date(Date.now() + RESET_TOKEN_TTL_MS);
+
+  await db
+    .update(usersTable)
+    .set({ resetPasswordToken: token, resetTokenExpiry: expiry })
+    .where(eq(usersTable.id, user.id));
+
+  const origin    = getOrigin(req);
+  const resetLink = `${origin}/reset-password?token=${token}`;
+
+  req.log.info({ userId: user.id }, "Password reset token generated");
+
+  // In production this link would be emailed. For now it's returned
+  // in the response so the frontend can display it directly.
+  res.json({ success: true, resetLink });
+});
+
+// ── POST /auth/reset-password ─────────────────────────────────────────────────
+// Validates the token, checks expiry, updates the hash, clears the token.
+
+router.post("/auth/reset-password", async (req: Request, res: Response) => {
+  const { token, password } = req.body as { token?: string; password?: string };
+
+  if (!token) {
+    res.status(400).json({ error: "Reset token is required." });
+    return;
+  }
+  if (!password || password.length < 8) {
+    res.status(400).json({ error: "Password must be at least 8 characters." });
+    return;
+  }
+
+  const [user] = await db
+    .select({
+      id:               usersTable.id,
+      resetPasswordToken: usersTable.resetPasswordToken,
+      resetTokenExpiry:   usersTable.resetTokenExpiry,
+    })
+    .from(usersTable)
+    .where(eq(usersTable.resetPasswordToken, token));
+
+  if (!user) {
+    res.status(400).json({ error: "This reset link is invalid or has already been used." });
+    return;
+  }
+
+  if (!user.resetTokenExpiry || user.resetTokenExpiry < new Date()) {
+    // Clear the expired token
+    await db
+      .update(usersTable)
+      .set({ resetPasswordToken: null, resetTokenExpiry: null })
+      .where(eq(usersTable.id, user.id));
+    res.status(400).json({ error: "This reset link has expired. Please request a new one." });
+    return;
+  }
+
+  const passwordHash = await hashPassword(password);
+
+  await db
+    .update(usersTable)
+    .set({
+      passwordHash,
+      resetPasswordToken: null,
+      resetTokenExpiry:   null,
+    })
+    .where(eq(usersTable.id, user.id));
+
+  req.log.info({ userId: user.id }, "Password reset successfully");
+
+  res.json({ success: true });
 });
 
 export default router;

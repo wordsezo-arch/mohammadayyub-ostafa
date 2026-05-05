@@ -7,14 +7,15 @@ import { useEffect } from "react";
 import { useAuth } from "@workspace/replit-auth-web";
 import { TradingProvider } from "@/contexts/trading-context";
 
-import Terminal from "@/pages/terminal";
-import History from "@/pages/history";
-import Summary from "@/pages/summary";
-import Cashier from "@/pages/cashier";
-import AdminTransactions from "@/pages/admin-transactions";
-import AdminUsers from "@/pages/admin-users";
-import LoginPage from "@/pages/login";
-import NotFound from "@/pages/not-found";
+import Terminal            from "@/pages/terminal";
+import History             from "@/pages/history";
+import Summary             from "@/pages/summary";
+import Cashier             from "@/pages/cashier";
+import AdminTransactions   from "@/pages/admin-transactions";
+import AdminUsers          from "@/pages/admin-users";
+import LoginPage           from "@/pages/login";
+import ResetPasswordPage   from "@/pages/reset-password";
+import NotFound            from "@/pages/not-found";
 
 const queryClient = new QueryClient();
 
@@ -39,28 +40,36 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 
 function Router() {
   return (
-    <AuthGuard>
-      {/* TradingProvider lives inside AuthGuard so WS only opens when authed */}
-      <TradingProvider>
-        <Switch>
-          {/* Admin pages — standalone layout */}
-          <Route path="/admin/transactions" component={AdminTransactions} />
-          <Route path="/admin/users"        component={AdminUsers} />
-          {/* All other pages share the trading Layout */}
-          <Route>
-            <Layout>
-              <Switch>
-                <Route path="/" component={Terminal} />
-                <Route path="/history" component={History} />
-                <Route path="/summary" component={Summary} />
-                <Route path="/cashier" component={Cashier} />
-                <Route component={NotFound} />
-              </Switch>
-            </Layout>
-          </Route>
-        </Switch>
-      </TradingProvider>
-    </AuthGuard>
+    <Switch>
+      {/* /reset-password is public — no auth required */}
+      <Route path="/reset-password" component={ResetPasswordPage} />
+
+      {/* Everything else requires authentication */}
+      <Route>
+        <AuthGuard>
+          {/* TradingProvider lives inside AuthGuard so WS only opens when authed */}
+          <TradingProvider>
+            <Switch>
+              {/* Admin pages — standalone layout */}
+              <Route path="/admin/transactions" component={AdminTransactions} />
+              <Route path="/admin/users"        component={AdminUsers} />
+              {/* All other pages share the trading Layout */}
+              <Route>
+                <Layout>
+                  <Switch>
+                    <Route path="/"         component={Terminal} />
+                    <Route path="/history"  component={History} />
+                    <Route path="/summary"  component={Summary} />
+                    <Route path="/cashier"  component={Cashier} />
+                    <Route component={NotFound} />
+                  </Switch>
+                </Layout>
+              </Route>
+            </Switch>
+          </TradingProvider>
+        </AuthGuard>
+      </Route>
+    </Switch>
   );
 }
 
