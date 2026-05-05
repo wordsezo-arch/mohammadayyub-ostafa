@@ -29,15 +29,18 @@ export interface PositionLine {
 
 // ── Symbol mappings ───────────────────────────────────────────────────────────
 
+// CapitalCom data feeds show a single mid price — no separate bid/ask boxes.
+// This prevents the confusing "two prices on the axis" that OANDA data caused.
+// Binance and TVC already use single-price feeds.
 const TV_SYMBOLS: Record<string, string> = {
-  XAUUSD: "OANDA:XAUUSD",
+  XAUUSD: "CAPITALCOM:XAUUSD",
   BTCUSD: "BINANCE:BTCUSDT",
-  EURUSD: "OANDA:EURUSD",
-  GBPUSD: "OANDA:GBPUSD",
+  EURUSD: "CAPITALCOM:EURUSD",
+  GBPUSD: "CAPITALCOM:GBPUSD",
   ETHUSD: "BINANCE:ETHUSDT",
-  US30:   "TVC:DJI",
-  USDJPY: "OANDA:USDJPY",
-  XAGUSD: "TVC:SILVER",
+  US30:   "CAPITALCOM:US30",
+  USDJPY: "CAPITALCOM:USDJPY",
+  XAGUSD: "CAPITALCOM:XAGUSD",
 };
 
 /** Reverse map: TradingView symbol → our internal symbol */
@@ -180,7 +183,9 @@ export function TradingViewChart({
               // qsd = Quote Set Data (live tick)
               if (msg.m === "qsd" && Array.isArray(msg.p) && msg.p.length >= 2) {
                 const info  = msg.p[1];
-                const lp    = info?.v?.lp;
+                // Prefer `bid` (exact price the chart renders) over `lp` (last/mid).
+                // For single-price feeds (CapitalCom, Binance, TVC) `bid` is absent → falls back to `lp`.
+                const lp    = info?.v?.bid ?? info?.v?.lp;
                 const tvSym = info?.n as string | undefined;
                 if (typeof lp === "number" && lp > 0 && tvSym) {
                   const ourSym = TV_SYMBOLS_REVERSE[tvSym];
@@ -201,7 +206,7 @@ export function TradingViewChart({
           // {name:"quoteUpdate", data:{n:"...", v:{lp:4535.27}}}
           if (msg.name === "quoteUpdate" || msg.name === "quote_update") {
             const data  = msg.data ?? msg;
-            const lp    = data?.lp ?? data?.v?.lp ?? data?.price;
+            const lp    = data?.bid ?? data?.lp ?? data?.v?.bid ?? data?.v?.lp ?? data?.price;
             const tvSym = data?.n  ?? data?.symbol;
             if (typeof lp === "number" && lp > 0 && tvSym) {
               const ourSym = TV_SYMBOLS_REVERSE[tvSym as string];
@@ -212,7 +217,7 @@ export function TradingViewChart({
           // {m:"qsd", p:[session, {n:"...", v:{lp:...}}]}
           if (msg.m === "qsd" && Array.isArray(msg.p) && msg.p.length >= 2) {
             const info  = msg.p[1];
-            const lp    = info?.v?.lp;
+            const lp    = info?.v?.bid ?? info?.v?.lp;
             const tvSym = info?.n as string | undefined;
             if (typeof lp === "number" && lp > 0 && tvSym) {
               const ourSym = TV_SYMBOLS_REVERSE[tvSym];
@@ -226,7 +231,7 @@ export function TradingViewChart({
           try {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const msg = JSON.parse(raw) as any;
-            const lp  = msg?.lp ?? msg?.price ?? msg?.data?.lp ?? msg?.v?.lp;
+            const lp  = msg?.bid ?? msg?.lp ?? msg?.price ?? msg?.data?.bid ?? msg?.data?.lp ?? msg?.v?.bid ?? msg?.v?.lp;
             const tvSym = msg?.n ?? msg?.symbol ?? msg?.data?.n ?? msg?.data?.symbol;
             if (typeof lp === "number" && lp > 0 && tvSym) {
               const ourSym = TV_SYMBOLS_REVERSE[tvSym as string];
