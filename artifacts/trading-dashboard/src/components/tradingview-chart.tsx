@@ -4,23 +4,13 @@
  * Uses the free TradingView widget (tv.js).  Position lines (entry, SL, TP)
  * are drawn via the widget's chart API once it is fully ready.
  *
- * ## Single-source-of-truth price bridge
+ * Price source: the backend (api-server) now connects to the same
+ * TradingView WebSocket (wss://data.tradingview.com/...) that the chart
+ * iframe uses internally, so button prices and chart prices come from the
+ * identical data stream with no polling lag.
  *
- * The widget runs in a sandboxed iframe but communicates with the parent via
- * `window.postMessage`.  Among the messages it posts are real-time quote
- * stream packets ("qsd") containing the same last-price (`lp`) it renders on
- * the chart.  We intercept those here and forward them to the terminal via the
- * `onPriceUpdate(price, symbol)` callback so the Buy/Sell buttons read from
- * the *identical* data stream as the chart — zero gap by construction.
- *
- * Known TV postMessage formats we handle:
- *
- *   { m: "qsd", p: [sessionId, { n: "OANDA:XAUUSD", s: "ok", v: { lp: number } }] }
- *   { m: "du",  p: [sessionId, { lp: number }] }
- *   { name: "quoteUpdate", data: { lp: number } }
- *
- * Reliability notes (widget lifecycle)
- * ------------------------------------
+ * Reliability notes
+ * -----------------
  * The widget constructor (`new TradingView.widget(...)`) returns before its
  * methods are bound — `onChartReady` is attached asynchronously via a
  * postMessage round-trip with the embedded iframe.  We therefore poll in two
@@ -52,8 +42,8 @@ export interface PositionLine {
 
 /**
  * Internal symbol → TradingView symbol.
- * Must match the TradingView scanner symbols used by the backend feed
- * (priceFeed.ts) so chart and buttons read from the same data source.
+ * Matches the TV WebSocket symbols used in api-server/src/lib/priceFeed.ts
+ * so the chart and backend buttons read from the identical data stream.
  */
 const TV_SYMBOLS: Record<string, string> = {
   XAUUSD: "OANDA:XAUUSD",
@@ -83,36 +73,6 @@ function whenTvReady(cb: () => void) {
   s.onload  = () => { scriptStatus = "loaded"; pendingCallbacks.splice(0).forEach(fn => fn()); };
   s.onerror = () => { scriptStatus = "error";  pendingCallbacks.splice(0); };
   document.head.appendChild(s);
-}
-
-// ── TV postMessage price extractor ────────────────────────────────────────────
-
-/**
- * The TradingView widget iframe posts several message formats to the parent.
- * We look for any of them that carry a last-price (`lp`) value.
- * Returns the price as a number, or null if this message has no price.
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function extractTvLastPrice(raw: unknown): number | null {
-  if (raw == null || typeof raw !== "object") return null;
-  const msg = raw as Record<string, unknown>;
-
-  // Format A: { m: "qsd", p: [sessionId, { n: "SYMBOL", s: "ok", v: { lp: number } }] }
-  // Format B: { m: "du",  p: [sessionId, { lp: number }] }
-  if ((msg.m === "qsd" || msg.m === "du") && Array.isArray(msg.p) && msg.p.length >= 2) {
-    const payload = msg.p[1] as Record<string, unknown>;
-    // qsd wraps the quote data under .v
-    const v = (payload.v ?? payload) as Record<string, unknown>;
-    if (typeof v.lp === "number" && v.lp > 0) return v.lp;
-  }
-
-  // Format C: { name: "quoteUpdate", data: { lp: number } }
-  if (msg.name === "quoteUpdate") {
-    const d = msg.data as Record<string, unknown> | undefined;
-    if (d && typeof d.lp === "number" && d.lp > 0) return d.lp;
-  }
-
-  return null;
 }
 
 // ── Chart API helpers ─────────────────────────────────────────────────────────
@@ -170,68 +130,23 @@ function drawShapes(widget: TvWidget, lines: PositionLine[]): string[] {
 let _uid = 0;
 
 interface TradingViewChartProps {
-  symbol:          string;
-  interval?:       string;
-  positionLines?:  PositionLine[];
-  /** Called with (price, symbol) every time the TV widget emits a real-time quote tick. */
-  onPriceUpdate?:  (price: number, symbol: string) => void;
+  symbol:         string;
+  interval?:      string;
+  positionLines?: PositionLine[];
 }
 
 export function TradingViewChart({
   symbol,
   interval      = "15",
   positionLines = [],
-  onPriceUpdate,
 }: TradingViewChartProps) {
 
-  const wrapperRef       = useRef<HTMLDivElement>(null);
-  const widgetRef        = useRef<TvWidget>(null);
-  const chartReadyRef    = useRef(false);
-  const lineEntityIds    = useRef<string[]>([]);
-  const latestLinesRef   = useRef<PositionLine[]>(positionLines);
-  const prevLinesKey     = useRef<string>("");
-  const onPriceUpdateRef = useRef(onPriceUpdate);
-  const symbolRef        = useRef(symbol);
-
-  // Keep callback refs in sync so the message listener never captures a stale closure
-  useEffect(() => { onPriceUpdateRef.current = onPriceUpdate; }, [onPriceUpdate]);
-  useEffect(() => { symbolRef.current = symbol; },              [symbol]);
-
-  // ── Global postMessage listener ───────────────────────────────────────────
-  // Installed once; reads the active symbol and callback via refs so it never
-  // needs to be torn down and re-added on symbol/callback changes.
-  useEffect(() => {
-    const handler = (evt: MessageEvent) => {
-      const cb = onPriceUpdateRef.current;
-      if (!cb) return;
-
-      // Only accept messages from TradingView domains
-      if (!evt.origin.includes("tradingview.com")) return;
-
-      let data: unknown = evt.data;
-
-      // TV sometimes sends raw strings — try to parse JSON
-      if (typeof data === "string") {
-        // Old socket.io framing: "~m~N~m~{...}"
-        const m = data.match(/~m~\d+~m~(\{.+\})/);
-        if (m) {
-          try { data = JSON.parse(m[1]); } catch { return; }
-        } else {
-          try { data = JSON.parse(data); } catch { return; }
-        }
-      }
-
-      const price = extractTvLastPrice(data);
-      if (price !== null) {
-        cb(price, symbolRef.current);
-      }
-    };
-
-    window.addEventListener("message", handler);
-    return () => window.removeEventListener("message", handler);
-  // intentionally empty deps — listener is installed once, uses refs internally
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const wrapperRef     = useRef<HTMLDivElement>(null);
+  const widgetRef      = useRef<TvWidget>(null);
+  const chartReadyRef  = useRef(false);
+  const lineEntityIds  = useRef<string[]>([]);
+  const latestLinesRef = useRef<PositionLine[]>(positionLines);
+  const prevLinesKey   = useRef<string>("");
 
   // ── Effect 1: create / recreate the widget on symbol or interval change ──────
   useEffect(() => {
@@ -239,7 +154,6 @@ export function TradingViewChart({
     const wrapper = wrapperRef.current!;
     if (!wrapper) return;
 
-    // Reset everything so Effect 2 treats the new chart as a fresh start
     chartReadyRef.current = false;
     lineEntityIds.current = [];
     prevLinesKey.current  = "";
@@ -292,7 +206,7 @@ export function TradingViewChart({
       if (attempt < 30) setTimeout(() => phase2(w, attempt + 1), 500);
     }
 
-    // ── markReady: set state and draw current position lines ─────────────────
+    // ── markReady ─────────────────────────────────────────────────────────────
     function markReady(w: TvWidget) {
       if (cancelled || !wrapper.contains(div)) return;
       chartReadyRef.current = true;
