@@ -50,17 +50,20 @@ export interface PositionLine {
  *   US30             →  CBOT:YM1!
  *                        (backend: Yahoo Finance YM=F — same Dow mini-futures contract)
  *
- *   XAUUSD / XAGUSD  →  TVC:GOLD / TVC:SILVER
- *                        (backend: Stooq xauusd/xagusd spot CSV — same real-time
- *                        spot price, <$1 gap vs TVC:GOLD from timing only.
- *                        Yahoo Finance XAUUSD=X was tried but gets 429-rate-limited
- *                        and returns stale prices; Stooq never rate-limits.)
+ *   XAUUSD  →  BINANCE:PAXGUSDT
+ *               PAXG (Pax Gold) = 1 troy oz of physical gold on Binance.
+ *               Backend uses the same Binance PAXG miniTicker WebSocket.
+ *               Chart and buttons read from the IDENTICAL data stream → gap = 0.
+ *               (TVC:GOLD was tried but is interbank spot; PAXG on Binance is
+ *               a crypto token that trades at a small premium → $0.50+ gap.)
+ *
+ *   XAGUSD  →  TVC:SILVER  (backend: Stooq — no Binance silver token exists)
  *
  *   USDJPY           →  OANDA:USDJPY
  *                        (backend: Yahoo Finance USDJPY=X, ~5 s)
  */
 const TV_SYMBOLS: Record<string, string> = {
-  XAUUSD: "TVC:GOLD",
+  XAUUSD: "BINANCE:PAXGUSDT",   // exact match: backend also uses Binance PAXG WS
   BTCUSD: "BINANCE:BTCUSDT",
   EURUSD: "OANDA:EURUSD",
   GBPUSD: "OANDA:GBPUSD",
