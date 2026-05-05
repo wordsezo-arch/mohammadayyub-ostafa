@@ -57,6 +57,29 @@ export default defineConfig({
   build: {
     outDir: path.resolve(import.meta.dirname, "dist/public"),
     emptyOutDir: true,
+    // Split vendors into cacheable chunks — browsers cache them independently
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          // Core React runtime — almost never changes
+          "vendor-react": ["react", "react-dom"],
+          // Routing + data fetching — changes rarely
+          "vendor-query": ["@tanstack/react-query", "wouter"],
+          // Charting (largest dependency)
+          "vendor-charts": ["lightweight-charts"],
+          // UI component library
+          "vendor-radix": [
+            "@radix-ui/react-dialog",
+            "@radix-ui/react-alert-dialog",
+            "@radix-ui/react-tabs",
+            "@radix-ui/react-tooltip",
+            "@radix-ui/react-select",
+            "@radix-ui/react-label",
+            "@radix-ui/react-slot",
+          ],
+        },
+      },
+    },
   },
   server: {
     port,

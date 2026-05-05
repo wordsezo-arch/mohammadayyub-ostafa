@@ -1,9 +1,7 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
-
-    <!-- Viewport — viewport-fit=cover fills iPhone notch/safe areas -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 
     <!-- Primary meta -->
@@ -14,7 +12,7 @@
     <!-- ── PWA Manifest ───────────────────────────────────────────────────── -->
     <link rel="manifest" href="/manifest.json" />
 
-    <!-- ── iOS PWA (Add to Home Screen) ─────────────────────────────────── -->
+    <!-- ── iOS PWA ───────────────────────────────────────────────────────── -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="NovaTrade" />
@@ -22,7 +20,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="apple-touch-icon" sizes="192x192" href="/icons/icon-192.png" />
 
-    <!-- ── Android / Microsoft tiles ────────────────────────────────────── -->
+    <!-- ── Android / Microsoft ───────────────────────────────────────────── -->
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="application-name" content="NovaTrade" />
     <meta name="msapplication-TileColor" content="#2563eb" />
@@ -38,12 +36,62 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
 
-    <!-- ── Fonts ─────────────────────────────────────────────────────────── -->
+    <!-- ── Google Fonts — NON-BLOCKING (print trick) ─────────────────────── -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <!-- Load as print media first (non-blocking), then swap to all -->
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      media="print"
+      onload="this.media='all'"
+    />
+    <noscript>
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />
+    </noscript>
+
+    <!-- ── Inline splash — shows instantly before any JS loads ───────────── -->
+    <style>
+      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { height: 100%; background: #0d1117; }
+      #splash {
+        position: fixed; inset: 0; z-index: 9999;
+        display: flex; flex-direction: column;
+        align-items: center; justify-content: center;
+        background: #0d1117; gap: 16px;
+      }
+      #splash-logo {
+        width: 56px; height: 56px; border-radius: 14px;
+        background: #1d4ed8; display: flex; align-items: center; justify-content: center;
+      }
+      #splash-logo svg { width: 34px; height: 34px; }
+      #splash-title {
+        font-family: system-ui, -apple-system, sans-serif;
+        font-size: 22px; font-weight: 700; letter-spacing: -0.3px;
+        color: #fff;
+      }
+      #splash-title span { color: #60a5fa; }
+      #splash-spinner {
+        width: 24px; height: 24px; border-radius: 50%;
+        border: 2.5px solid #1d4ed8; border-top-color: transparent;
+        animation: spin 0.7s linear infinite; margin-top: 8px;
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
   </head>
   <body>
+    <!-- Splash renders immediately — React removes it after mounting -->
+    <div id="splash">
+      <div id="splash-logo">
+        <svg viewBox="0 0 34 34" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <polyline points="2,26 11,16 20,20 31,8" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          <polyline points="24,4 31,8 27,15" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div id="splash-title">Nova<span>Trade</span></div>
+      <div id="splash-spinner"></div>
+    </div>
+
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
