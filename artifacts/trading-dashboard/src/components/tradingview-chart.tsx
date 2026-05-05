@@ -29,18 +29,18 @@ export interface PositionLine {
 
 // ── Symbol mappings ───────────────────────────────────────────────────────────
 
-// CapitalCom data feeds show a single mid price — no separate bid/ask boxes.
-// This prevents the confusing "two prices on the axis" that OANDA data caused.
-// Binance and TVC already use single-price feeds.
+// TVC (TradingView's own feed) and FX (generic mid-price forex feed) show a
+// single price — no separate bid/ask boxes. OANDA streams bid+ask separately
+// which caused the confusing two-price display. Binance is also single-price.
 const TV_SYMBOLS: Record<string, string> = {
-  XAUUSD: "CAPITALCOM:XAUUSD",
+  XAUUSD: "TVC:GOLD",
+  XAGUSD: "TVC:SILVER",
+  US30:   "TVC:DJI",
   BTCUSD: "BINANCE:BTCUSDT",
-  EURUSD: "CAPITALCOM:EURUSD",
-  GBPUSD: "CAPITALCOM:GBPUSD",
   ETHUSD: "BINANCE:ETHUSDT",
-  US30:   "CAPITALCOM:US30",
-  USDJPY: "CAPITALCOM:USDJPY",
-  XAGUSD: "CAPITALCOM:XAGUSD",
+  EURUSD: "FX:EURUSD",
+  GBPUSD: "FX:GBPUSD",
+  USDJPY: "FX:USDJPY",
 };
 
 /** Reverse map: TradingView symbol → our internal symbol */
