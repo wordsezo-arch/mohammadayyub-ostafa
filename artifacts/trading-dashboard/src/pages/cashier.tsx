@@ -72,8 +72,16 @@ function ScreenshotPicker({ value, onChange }: { value: string | null; onChange:
   const { toast } = useToast();
 
   const handleFile = (file: File) => {
-    if (!file.type.startsWith("image/")) { toast({ title: "Invalid file", description: "Please select an image.", variant: "destructive" }); return; }
-    if (file.size > 6 * 1024 * 1024) { toast({ title: "File too large", description: "Max 6 MB.", variant: "destructive" }); return; }
+    // HEIC/HEIF from iPhone often has empty or non-standard MIME type — accept by
+    // extension as well. Only reject if we're sure it's not an image.
+    const knownImageType = file.type.startsWith("image/");
+    const heicByExtension = /\.(heic|heif)$/i.test(file.name);
+    const emptyType = file.type === "";           // iOS sometimes sends no type
+    if (!knownImageType && !heicByExtension && !emptyType) {
+      toast({ title: "Invalid file", description: "Please select an image (JPG, PNG, WEBP, HEIC…).", variant: "destructive" });
+      return;
+    }
+    if (file.size > 12 * 1024 * 1024) { toast({ title: "File too large", description: "Max 12 MB.", variant: "destructive" }); return; }
     const reader = new FileReader();
     reader.onload = (e) => onChange(e.target?.result as string);
     reader.readAsDataURL(file);
@@ -101,10 +109,10 @@ function ScreenshotPicker({ value, onChange }: { value: string | null; onChange:
         >
           <Upload className="h-7 w-7 text-muted-foreground" />
           <p className="text-sm text-muted-foreground text-center">Drop screenshot or <span className="text-primary font-medium">browse</span></p>
-          <p className="text-xs text-muted-foreground">PNG, JPG, WEBP · Max 6 MB</p>
+          <p className="text-xs text-muted-foreground">PNG, JPG, WEBP, HEIC · Max 12 MB</p>
         </div>
       )}
-      <input ref={inputRef} type="file" accept="image/*" className="hidden"
+      <input ref={inputRef} type="file" accept="image/*,.heic,.heif" className="hidden"
         onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); }} />
     </div>
   );
@@ -186,7 +194,7 @@ function DepositTab() {
       {/* Amount */}
       <div>
         <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider">Amount Sent (USDT)</label>
-        <input type="number" min={MIN_DEPOSIT} step="0.01" value={amount} onChange={e => setAmount(e.target.value)}
+        <input type="text" inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
           placeholder={`Min. ${MIN_DEPOSIT}`}
           className="mt-1.5 w-full h-10 rounded-md border border-border bg-muted/50 px-3 font-mono text-sm focus:outline-none focus:border-primary" />
       </div>
@@ -278,7 +286,7 @@ function WithdrawTab() {
           <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider">Amount (USDT)</label>
           <div className="relative mt-1.5">
             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-mono text-sm">$</span>
-            <input type="number" min={MIN_WITHDRAW} step="0.01" value={amount} onChange={e => setAmount(e.target.value)}
+            <input type="text" inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
               placeholder={`Min. ${MIN_WITHDRAW}.00`}
               className={`w-full h-10 rounded-md border bg-muted/50 pl-7 pr-4 font-mono text-sm focus:outline-none transition-colors ${
                 isValidAmount && !hasEnough ? "border-destructive focus:border-destructive" : "border-border focus:border-primary"
