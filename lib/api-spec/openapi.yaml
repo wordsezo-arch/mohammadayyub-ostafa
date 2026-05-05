@@ -337,6 +337,31 @@ paths:
               schema:
                 $ref: "#/components/schemas/Transaction"
 
+  /transactions/verify-txid:
+    post:
+      operationId: verifyTxid
+      tags: [cashier]
+      summary: Verify a TRON TRC20 TXID against the blockchain
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                txid:
+                  type: string
+                amount:
+                  type: number
+              required: [txid, amount]
+      responses:
+        "200":
+          description: Verification result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifyTxidResponse"
+
   /transactions/withdraw:
     post:
       operationId: createWithdrawal
@@ -617,6 +642,12 @@ components:
         note:
           type: string
           nullable: true
+        txid:
+          type: string
+          nullable: true
+        txidVerified:
+          type: string
+          nullable: true
         createdAt:
           type: string
         updatedAt:
@@ -640,7 +671,30 @@ components:
         note:
           type: string
           nullable: true
+        txid:
+          type: string
+          nullable: true
       required: [method, amount]
+
+    VerifyTxidResponse:
+      type: object
+      properties:
+        verified:
+          type: boolean
+        confirmed:
+          type: boolean
+        amountUSDT:
+          type: number
+          nullable: true
+        toAddress:
+          type: string
+          nullable: true
+        fromAddress:
+          type: string
+          nullable: true
+        message:
+          type: string
+      required: [verified, confirmed, message]
 
     WithdrawRequest:
       type: object

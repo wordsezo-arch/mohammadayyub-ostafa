@@ -19,20 +19,22 @@ const router = Router();
 
 function formatTx(tx: typeof transactionsTable.$inferSelect) {
   return {
-    id: tx.id,
-    userId: tx.userId ?? null,
-    type: tx.type,
-    method: tx.method,
-    amount: parseFloat(tx.amount as string),
-    fee: parseFloat((tx.fee as string) ?? "1.00"),
-    currency: tx.currency,
-    status: tx.status,
-    address: tx.address ?? null,
-    cardLast4: tx.cardLast4 ?? null,
-    note: tx.note ?? null,
+    id:           tx.id,
+    userId:       tx.userId       ?? null,
+    type:         tx.type,
+    method:       tx.method,
+    amount:       parseFloat(tx.amount as string),
+    fee:          parseFloat((tx.fee as string) ?? "1.00"),
+    currency:     tx.currency,
+    status:       tx.status,
+    address:      tx.address      ?? null,
+    cardLast4:    tx.cardLast4    ?? null,
+    note:         tx.note         ?? null,
+    txid:         tx.txid         ?? null,
+    txidVerified: tx.txidVerified ?? null,
     screenshotUrl: tx.screenshotUrl ?? null,
-    createdAt: tx.createdAt.toISOString(),
-    updatedAt: tx.updatedAt.toISOString(),
+    createdAt:    tx.createdAt.toISOString(),
+    updatedAt:    tx.updatedAt.toISOString(),
   };
 }
 

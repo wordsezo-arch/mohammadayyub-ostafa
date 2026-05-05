@@ -33,6 +33,8 @@ import type {
   Trade,
   TradeSummary,
   Transaction,
+  VerifyTxidBody,
+  VerifyTxidResponse,
   Wallet,
   WatchlistItem,
   WithdrawRequest,
@@ -1604,6 +1606,92 @@ export const useCreateDeposit = <
   TContext
 > => {
   return useMutation(getCreateDepositMutationOptions(options));
+};
+
+/**
+ * @summary Verify a TRON TRC20 TXID against the blockchain
+ */
+export const getVerifyTxidUrl = () => {
+  return `/api/transactions/verify-txid`;
+};
+
+export const verifyTxid = async (
+  verifyTxidBody: VerifyTxidBody,
+  options?: RequestInit,
+): Promise<VerifyTxidResponse> => {
+  return customFetch<VerifyTxidResponse>(getVerifyTxidUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(verifyTxidBody),
+  });
+};
+
+export const getVerifyTxidMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof verifyTxid>>,
+    TError,
+    { data: BodyType<VerifyTxidBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof verifyTxid>>,
+  TError,
+  { data: BodyType<VerifyTxidBody> },
+  TContext
+> => {
+  const mutationKey = ["verifyTxid"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof verifyTxid>>,
+    { data: BodyType<VerifyTxidBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return verifyTxid(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type VerifyTxidMutationResult = NonNullable<
+  Awaited<ReturnType<typeof verifyTxid>>
+>;
+export type VerifyTxidMutationBody = BodyType<VerifyTxidBody>;
+export type VerifyTxidMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Verify a TRON TRC20 TXID against the blockchain
+ */
+export const useVerifyTxid = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof verifyTxid>>,
+    TError,
+    { data: BodyType<VerifyTxidBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof verifyTxid>>,
+  TError,
+  { data: BodyType<VerifyTxidBody> },
+  TContext
+> => {
+  return useMutation(getVerifyTxidMutationOptions(options));
 };
 
 /**

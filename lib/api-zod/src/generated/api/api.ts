@@ -301,6 +301,8 @@ export const GetTransactionsResponseItem = zod.object({
   address: zod.string().nullish(),
   cardLast4: zod.string().nullish(),
   note: zod.string().nullish(),
+  txid: zod.string().nullish(),
+  txidVerified: zod.string().nullish(),
   createdAt: zod.string(),
   updatedAt: zod.string(),
 });
@@ -315,6 +317,24 @@ export const CreateDepositBody = zod.object({
   address: zod.string().nullish(),
   cardLast4: zod.string().nullish(),
   note: zod.string().nullish(),
+  txid: zod.string().nullish(),
+});
+
+/**
+ * @summary Verify a TRON TRC20 TXID against the blockchain
+ */
+export const VerifyTxidBody = zod.object({
+  txid: zod.string(),
+  amount: zod.number(),
+});
+
+export const VerifyTxidResponse = zod.object({
+  verified: zod.boolean(),
+  confirmed: zod.boolean(),
+  amountUSDT: zod.number().nullish(),
+  toAddress: zod.string().nullish(),
+  fromAddress: zod.string().nullish(),
+  message: zod.string(),
 });
 
 /**

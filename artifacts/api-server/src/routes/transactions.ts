@@ -2,28 +2,32 @@ import { Router } from "express";
 import { db, transactionsTable } from "@workspace/db";
 import { desc, eq, and } from "drizzle-orm";
 import { computeBalance, TX_FEE } from "../lib/balance";
+import { verifyTRC20Txid } from "../lib/tronVerify";
 
 const router = Router();
 
 const MAX_SCREENSHOT_BYTES = 8 * 1024 * 1024;
 const MIN_AMOUNT = 10;
+const DEPOSIT_ADDRESS = "TDyFCozZakn6mzLwqHidQQmUv53HT77XVB";
 
 function formatTx(tx: typeof transactionsTable.$inferSelect) {
   return {
-    id: tx.id,
-    userId: tx.userId ?? null,
-    type: tx.type,
-    method: tx.method,
-    amount: parseFloat(tx.amount as string),
-    fee: parseFloat((tx.fee as string) ?? "1.00"),
-    currency: tx.currency,
-    status: tx.status,
-    address: tx.address ?? null,
-    cardLast4: tx.cardLast4 ?? null,
-    note: tx.note ?? null,
+    id:           tx.id,
+    userId:       tx.userId ?? null,
+    type:         tx.type,
+    method:       tx.method,
+    amount:       parseFloat(tx.amount as string),
+    fee:          parseFloat((tx.fee as string) ?? "1.00"),
+    currency:     tx.currency,
+    status:       tx.status,
+    address:      tx.address      ?? null,
+    cardLast4:    tx.cardLast4    ?? null,
+    note:         tx.note         ?? null,
+    txid:         tx.txid         ?? null,
+    txidVerified: tx.txidVerified ?? null,
     screenshotUrl: tx.screenshotUrl ?? null,
-    createdAt: tx.createdAt.toISOString(),
-    updatedAt: tx.updatedAt.toISOString(),
+    createdAt:    tx.createdAt.toISOString(),
+    updatedAt:    tx.updatedAt.toISOString(),
   };
 }
 
@@ -43,12 +47,45 @@ router.get("/transactions", async (req, res) => {
   }
 });
 
+// POST /api/transactions/verify-txid — check a TRON TXID against the blockchain
+router.post("/transactions/verify-txid", async (req, res) => {
+  if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
+
+  const { txid, amount: rawAmount } = req.body as Record<string, unknown>;
+  if (!txid || typeof txid !== "string") {
+    res.status(400).json({ error: "txid is required." }); return;
+  }
+  const amount = parseFloat(String(rawAmount ?? "0"));
+  if (isNaN(amount) || amount <= 0) {
+    res.status(400).json({ error: "Valid amount is required." }); return;
+  }
+
+  try {
+    const result = await verifyTRC20Txid(txid.trim(), DEPOSIT_ADDRESS, amount);
+    req.log.info({ txid, amount, verified: result.verified, userId: req.user.id }, "TXID verification request");
+    res.json(result);
+  } catch (err) {
+    req.log.error({ err }, "Error verifying TXID");
+    res.status(500).json({ error: "Verification failed — please try again." });
+  }
+});
+
 // POST /api/transactions/deposit
 router.post("/transactions/deposit", async (req, res) => {
   if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
 
-  const { method, amount: rawAmount, address, cardLast4, note, screenshotUrl: rawScreenshot } = req.body as Record<string, unknown>;
+  const {
+    method,
+    amount: rawAmount,
+    address,
+    cardLast4,
+    note,
+    txid: rawTxid,
+    screenshotUrl: rawScreenshot,
+  } = req.body as Record<string, unknown>;
+
   const amount = parseFloat(String(rawAmount ?? ""));
+  const txid   = typeof rawTxid === "string" && rawTxid.trim() ? rawTxid.trim() : null;
 
   if (!method || typeof method !== "string") {
     res.status(400).json({ error: "Payment method is required." }); return;
@@ -56,33 +93,59 @@ router.post("/transactions/deposit", async (req, res) => {
   if (isNaN(amount) || amount < MIN_AMOUNT) {
     res.status(400).json({ error: `Minimum deposit is $${MIN_AMOUNT}.` }); return;
   }
+  // For TRC20 deposits, TXID is required
+  if (method === "crypto_trc20" && !txid) {
+    res.status(400).json({ error: "Transaction ID (TXID/Hash) is required for USDT TRC20 deposits." }); return;
+  }
 
   const screenshotUrl: string | null = (() => {
     if (!rawScreenshot || typeof rawScreenshot !== "string") return null;
-    // Accept any data: URL — covers HEIC/HEIF (may arrive as data:image/heic,
-    // data:application/octet-stream, or even data:;base64 on some iOS versions)
-    // as well as standard JPG / PNG / WEBP.
     if (!rawScreenshot.startsWith("data:")) return null;
     if (Buffer.byteLength(rawScreenshot, "utf8") > MAX_SCREENSHOT_BYTES) return null;
     return rawScreenshot;
   })();
 
+  // ── Auto-verify TXID against blockchain for TRC20 ───────────────────────
+  let txidVerified: "pending" | "verified" | "failed" | "skipped" = "skipped";
+  let autoStatus:   "pending" | "completed" = "pending";
+  let verifyNote    = typeof note === "string" ? note : "Manual USDT TRC20 deposit";
+
+  if (method === "crypto_trc20" && txid) {
+    try {
+      const vr = await verifyTRC20Txid(txid, DEPOSIT_ADDRESS, amount);
+      if (vr.verified) {
+        txidVerified = "verified";
+        autoStatus   = "completed";
+        verifyNote   = `Auto-verified: ${vr.message}`;
+      } else {
+        txidVerified = "failed";
+        verifyNote   = `Verification failed: ${vr.message}`;
+      }
+      req.log.info({ txid, amount, verified: vr.verified, userId: req.user.id }, "Deposit TXID verification");
+    } catch (err) {
+      req.log.warn({ err, txid }, "TXID verification error during deposit — saving as pending");
+      txidVerified = "pending";
+    }
+  }
+
   try {
     const [tx] = await db.insert(transactionsTable).values({
-      userId: req.user.id,
-      type: "deposit",
-      method: method as "crypto_trc20" | "card_visa" | "card_mastercard",
-      amount: amount.toString(),
-      fee: TX_FEE.toFixed(2),
-      currency: method === "crypto_trc20" ? "USDT" : "USD",
-      status: "pending",
-      address: typeof address === "string" ? address : null,
-      cardLast4: typeof cardLast4 === "string" ? cardLast4 : null,
-      note: typeof note === "string" ? note : null,
+      userId:       req.user.id,
+      type:         "deposit",
+      method:       method as "crypto_trc20" | "card_visa" | "card_mastercard",
+      amount:       amount.toString(),
+      fee:          TX_FEE.toFixed(2),
+      currency:     method === "crypto_trc20" ? "USDT" : "USD",
+      status:       autoStatus,
+      address:      typeof address === "string" ? address : DEPOSIT_ADDRESS,
+      cardLast4:    typeof cardLast4 === "string" ? cardLast4 : null,
+      note:         verifyNote,
+      txid,
+      txidVerified,
       screenshotUrl,
     }).returning();
 
-    req.log.info({ txId: tx.id, method, amount, fee: TX_FEE, userId: req.user.id }, "Deposit created");
+    req.log.info({ txId: tx.id, method, amount, fee: TX_FEE, txidVerified, autoStatus, userId: req.user.id }, "Deposit created");
     res.status(201).json(formatTx(tx));
   } catch (err) {
     req.log.error({ err }, "Error creating deposit");
@@ -119,16 +182,17 @@ router.post("/transactions/withdraw", async (req, res) => {
     }
 
     const [tx] = await db.insert(transactionsTable).values({
-      userId: req.user.id,
-      type: "withdrawal",
-      method: method as "crypto_trc20" | "card_visa" | "card_mastercard",
-      amount: amount.toString(),
-      fee: TX_FEE.toFixed(2),
-      currency: method === "crypto_trc20" ? "USDT" : "USD",
-      status: "pending",
-      address: typeof address === "string" ? address.trim() : null,
+      userId:    req.user.id,
+      type:      "withdrawal",
+      method:    method as "crypto_trc20" | "card_visa" | "card_mastercard",
+      amount:    amount.toString(),
+      fee:       TX_FEE.toFixed(2),
+      currency:  method === "crypto_trc20" ? "USDT" : "USD",
+      status:    "pending",
+      address:   typeof address === "string" ? address.trim() : null,
       cardLast4: typeof cardLast4 === "string" ? cardLast4 : null,
-      note: typeof note === "string" ? note : `USDT TRC20 withdrawal — funds locked pending admin processing`,
+      note:      typeof note === "string" ? note : `USDT TRC20 withdrawal — funds locked pending admin processing`,
+      txidVerified: "skipped",
     }).returning();
 
     req.log.info({ txId: tx.id, method, amount, fee: TX_FEE, totalDeduction, userId: req.user.id }, "Withdrawal created");

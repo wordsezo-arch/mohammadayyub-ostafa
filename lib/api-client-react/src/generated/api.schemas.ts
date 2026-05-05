@@ -191,6 +191,8 @@ export interface Transaction {
   address?: string | null;
   cardLast4?: string | null;
   note?: string | null;
+  txid?: string | null;
+  txidVerified?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -210,6 +212,16 @@ export interface DepositRequest {
   address?: string | null;
   cardLast4?: string | null;
   note?: string | null;
+  txid?: string | null;
+}
+
+export interface VerifyTxidResponse {
+  verified: boolean;
+  confirmed: boolean;
+  amountUSDT?: number | null;
+  toAddress?: string | null;
+  fromAddress?: string | null;
+  message: string;
 }
 
 export type WithdrawRequestMethod =
@@ -269,4 +281,9 @@ export const GetCandlesTimeframe = {
 
 export type GetTradeHistoryParams = {
   limit?: number;
+};
+
+export type VerifyTxidBody = {
+  txid: string;
+  amount: number;
 };

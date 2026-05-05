@@ -14,6 +14,8 @@ export const transactionsTable = pgTable("transactions", {
   cardLast4: text("card_last4"),
   fee: numeric("fee", { precision: 14, scale: 2 }).notNull().default("1.00"),
   note: text("note"),
+  txid: text("txid"),
+  txidVerified: text("txid_verified").default("pending"), // "pending" | "verified" | "failed" | "skipped"
   screenshotUrl: text("screenshot_url"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow().$onUpdate(() => new Date()),
