@@ -640,7 +640,7 @@ function HistoryTab() {
 }
 
 // ── Whish Money constants ─────────────────────────────────────────────────────
-const WHISH_PHONE       = "+961 76 123 456";   // ← replace with real account
+const WHISH_PHONE       = "+961 81 059 623";
 const WHISH_ACCOUNT_NAME = "TradePro Lebanon";
 
 // ── Whish Money Deposit Tab ───────────────────────────────────────────────────
@@ -748,9 +748,9 @@ function WhishDepositTab() {
           { icon: <Smartphone className="h-4 w-4" style={{ color: "#f7941d" }} />,label: "Whish App/Agent", sub: "No extra app needed" },
           { icon: <BadgeCheck className="h-4 w-4" style={{ color: "#f7941d" }} />,label: "1–4 Hr Credit",   sub: "After admin approval" },
         ].map(b => (
-          <div key={b.label} className="flex flex-col items-center gap-1 rounded-md border px-2 py-2.5 text-center"
+          <div key={b.label} className="flex flex-col items-center justify-start gap-1.5 rounded-md border px-2 py-3 text-center h-full"
             style={{ borderColor: "#00b06b22", background: "#00b06b08" }}>
-            {b.icon}
+            <div className="flex items-center justify-center h-5">{b.icon}</div>
             <span className="text-[10px] font-bold text-foreground leading-tight">{b.label}</span>
             <span className="text-[9px] text-muted-foreground leading-tight">{b.sub}</span>
           </div>
@@ -872,7 +872,7 @@ function WhishDepositTab() {
         >
           {submitting
             ? <><Loader2 className="h-4 w-4 animate-spin" />Submitting…</>
-            : <>Submit Whish Deposit ⏳</>}
+            : <>Submit Whish Deposit</>}
         </button>
 
         {submitted && (
