@@ -31,6 +31,15 @@ pnpm workspace monorepo. React+Vite frontend, Express 5 API, PostgreSQL+Drizzle 
 
 ## Database Tables
 
+### Contract Sizes (P&L)
+| Symbol | Contract Size | Notes |
+|--------|--------------|-------|
+| XAUUSD / XAGUSD | 100 oz/lot | 0.10 lot × $1 move = $10 P&L |
+| BTCUSD / ETHUSD | 1 coin/lot | direct |
+| US30 | 1 unit/lot | index |
+| Forex (EURUSD etc) | 100,000 units/lot | standard |
+
+### Database Tables
 | Table | Purpose |
 |-------|---------|
 | `users` | Email/password auth accounts |

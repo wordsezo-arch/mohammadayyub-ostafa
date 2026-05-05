@@ -94,10 +94,10 @@ const ORDER = ["XAUUSD", "BTCUSD", "EURUSD", "GBPUSD", "ETHUSD", "US30"];
 
 /**
  * Contract size (units per 1 standard lot) — must match api-server/src/lib/prices.ts.
- * XAUUSD/XAGUSD: 10 oz/lot → 0.10 lot = $1 P&L per $1 move
+ * XAUUSD/XAGUSD: 100 oz/lot (industry standard) → 0.10 lot = $10 P&L per $1 move
  */
 function contractSizeFor(symbol: string): number {
-  if (symbol === "XAUUSD" || symbol === "XAGUSD") return 10;       // oz
+  if (symbol === "XAUUSD" || symbol === "XAGUSD") return 100;      // oz
   if (symbol === "BTCUSD" || symbol === "ETHUSD") return 1;        // coin
   if (symbol === "US30")                          return 1;        // index
   return 100_000;                                                   // forex
@@ -320,7 +320,7 @@ export default function Terminal() {
   // ── Client-side contract size (mirrors server lib/balance.ts) ────────────
   const clientContractSize = (sym: string): number => {
     if (sym === "BTCUSD" || sym === "ETHUSD") return 1;
-    if (sym === "XAUUSD" || sym === "XAGUSD") return 10;
+    if (sym === "XAUUSD" || sym === "XAGUSD") return 100;
     if (sym === "US30")                       return 1;
     return 100_000;
   };

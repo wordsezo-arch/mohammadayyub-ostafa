@@ -21,7 +21,7 @@ export const STOP_OUT_LEVEL = 50;    // close all positions when margin level â‰
 
 export function contractSize(symbol: string): number {
   if (symbol === "BTCUSD" || symbol === "ETHUSD") return 1;
-  if (symbol === "XAUUSD" || symbol === "XAGUSD") return 10;
+  if (symbol === "XAUUSD" || symbol === "XAGUSD") return 100;
   if (symbol === "US30")                          return 1;
   return 100_000;
 }
