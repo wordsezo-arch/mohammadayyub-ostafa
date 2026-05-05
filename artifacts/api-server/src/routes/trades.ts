@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { tradesTable } from "@workspace/db";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, and } from "drizzle-orm";
 import { OpenTradeBody, CloseTradeParams, GetTradeHistoryQueryParams } from "@workspace/api-zod";
 import { executionPrice, contractSizeFor, liveBid, priceDp, commissionPerTrade } from "../lib/prices";
 
@@ -16,7 +16,6 @@ function formatTrade(trade: typeof tradesTable.$inferSelect) {
   const cs          = contractSizeFor(trade.symbol);
   const dp          = priceDp(openPrice);
 
-  // For open trades: use the shared live bid (same price the WS broadcasts)
   const currentPrice = trade.status === "open"
     ? (liveBid[trade.symbol] ?? openPrice)
     : null;
@@ -25,7 +24,7 @@ function formatTrade(trade: typeof tradesTable.$inferSelect) {
   if (trade.status === "open" && currentPrice != null) {
     const diff = trade.type === "buy"
       ? currentPrice - openPrice
-      : openPrice  - currentPrice;
+      : openPrice    - currentPrice;
     pnl = +(diff * lots * cs).toFixed(2);
   } else if (closePrice != null) {
     const diff = trade.type === "buy"
@@ -36,6 +35,7 @@ function formatTrade(trade: typeof tradesTable.$inferSelect) {
 
   return {
     id:          trade.id,
+    userId:      trade.userId ?? null,
     symbol:      trade.symbol,
     type:        trade.type,
     lots,
@@ -57,11 +57,12 @@ function formatTrade(trade: typeof tradesTable.$inferSelect) {
 // ── Routes ────────────────────────────────────────────────────────────────────
 
 router.get("/trades", async (req, res) => {
+  if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
   try {
     const trades = await db
       .select()
       .from(tradesTable)
-      .where(eq(tradesTable.status, "open"))
+      .where(and(eq(tradesTable.status, "open"), eq(tradesTable.userId, req.user.id)))
       .orderBy(desc(tradesTable.openedAt));
     res.json(trades.map(formatTrade));
   } catch (err) {
@@ -77,26 +78,23 @@ router.post("/trades", async (req, res) => {
 
   try {
     const { symbol, type, lots, stopLoss, takeProfit } = body.data;
-
-    // Execute at mid ± spread/2 — same price shown on the Buy/Sell button
-    const openPrice = executionPrice(symbol, type);
-
-    // Apply the current global commission — deducted from balance via balance.ts
+    const openPrice  = executionPrice(symbol, type);
     const commission = commissionPerTrade;
 
     const [trade] = await db.insert(tradesTable).values({
+      userId:     req.user.id,
       symbol,
       type,
       lots:       lots.toFixed(2),
       openPrice:  openPrice.toString(),
-      stopLoss:   stopLoss?.toString()    ?? null,
-      takeProfit: takeProfit?.toString()  ?? null,
+      stopLoss:   stopLoss?.toString()   ?? null,
+      takeProfit: takeProfit?.toString() ?? null,
       commission: commission.toFixed(2),
       swap:       "0",
       status:     "open",
     }).returning();
 
-    req.log.info({ symbol, type, lots, openPrice, commission }, "Trade opened");
+    req.log.info({ symbol, type, lots, openPrice, commission, userId: req.user.id }, "Trade opened");
     res.status(201).json(formatTrade(trade));
   } catch (err) {
     req.log.error({ err }, "Error opening trade");
@@ -113,24 +111,17 @@ router.post("/trades/:id/close", async (req, res) => {
     const [existing] = await db
       .select()
       .from(tradesTable)
-      .where(eq(tradesTable.id, params.data.id));
+      .where(and(eq(tradesTable.id, params.data.id), eq(tradesTable.userId, req.user.id)));
 
-    if (!existing)                   { res.status(404).json({ error: "Trade not found" });     return; }
+    if (!existing)                   { res.status(404).json({ error: "Trade not found" });      return; }
     if (existing.status !== "open")  { res.status(400).json({ error: "Trade already closed" }); return; }
 
-    // Close at the current live mid-price (market execution, no spread on close)
-    const closePrice = liveBid[existing.symbol]
-      ?? parseFloat(existing.openPrice as string);
-
-    const dp = priceDp(closePrice);
+    const closePrice = liveBid[existing.symbol] ?? parseFloat(existing.openPrice as string);
+    const dp         = priceDp(closePrice);
 
     const [updated] = await db
       .update(tradesTable)
-      .set({
-        status:     "closed",
-        closePrice: closePrice.toFixed(dp),
-        closedAt:   new Date(),
-      })
+      .set({ status: "closed", closePrice: closePrice.toFixed(dp), closedAt: new Date() })
       .where(eq(tradesTable.id, params.data.id))
       .returning();
 
@@ -142,14 +133,15 @@ router.post("/trades/:id/close", async (req, res) => {
 });
 
 router.get("/trades/history", async (req, res) => {
+  if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
   const query = GetTradeHistoryQueryParams.safeParse(req.query);
-  const limit = query.success ? query.data.limit : 20;
+  const limit  = query.success ? query.data.limit : 20;
 
   try {
     const trades = await db
       .select()
       .from(tradesTable)
-      .where(eq(tradesTable.status, "closed"))
+      .where(and(eq(tradesTable.status, "closed"), eq(tradesTable.userId, req.user.id)))
       .orderBy(desc(tradesTable.closedAt))
       .limit(limit);
     res.json(trades.map(formatTrade));
@@ -160,11 +152,13 @@ router.get("/trades/history", async (req, res) => {
 });
 
 router.get("/trades/summary", async (req, res) => {
+  if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
+
   try {
-    const closed    = await db
+    const closed = await db
       .select()
       .from(tradesTable)
-      .where(eq(tradesTable.status, "closed"));
+      .where(and(eq(tradesTable.status, "closed"), eq(tradesTable.userId, req.user.id)));
 
     const formatted   = closed.map(formatTrade);
     const totalTrades = formatted.length;

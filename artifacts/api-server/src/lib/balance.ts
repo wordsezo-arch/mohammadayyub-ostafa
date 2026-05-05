@@ -1,27 +1,26 @@
 /**
- * Shared balance computation used by the wallet route AND the withdrawal route.
- * Keeps the formula consistent in one place.
+ * Per-user balance computation.
  *
  * Rules:
  *   - Deposits:    credit (amount − fee) when status = "completed"
  *   - Withdrawals: debit  (amount + fee) when status = "pending" OR "completed"
- *                  (pending locks funds immediately; cancelled/failed are ignored)
+ *   - Admin adj.:  type="deposit"/status="completed"/fee=0  → direct credit
+ *                  type="withdrawal"/status="completed"/fee=0 → direct debit
+ *
+ * When userId is provided, only rows with that userId are counted.
+ * Legacy rows (userId = null) are excluded from per-user calculations.
  */
 import { db, tradesTable, transactionsTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { eq, and, isNull } from "drizzle-orm";
 
 export const INITIAL_BALANCE = 10_000.00;
-export const TX_FEE = 1.00; // fixed $1 processing fee per transaction
+export const TX_FEE = 1.00;
 
-/**
- * Contract size — must stay in sync with prices.ts contractSizeFor().
- * XAUUSD/XAGUSD: 10 oz/lot → 0.10 lot = $1 P&L per $1 move
- */
 export function contractSize(symbol: string): number {
   if (symbol === "BTCUSD" || symbol === "ETHUSD") return 1;
   if (symbol === "XAUUSD" || symbol === "XAGUSD") return 10;
   if (symbol === "US30")                          return 1;
-  return 100_000; // forex
+  return 100_000;
 }
 
 export interface BalanceComponents {
@@ -32,11 +31,23 @@ export interface BalanceComponents {
   withdrawalDebit: number;
 }
 
-export async function computeBalance(): Promise<BalanceComponents> {
+/**
+ * Compute balance for a specific user (or all legacy null-userId rows when
+ * userId is omitted — kept for any admin aggregation paths that need it).
+ */
+export async function computeBalance(userId?: string): Promise<BalanceComponents> {
+  const userFilter = userId
+    ? eq(tradesTable.userId, userId)
+    : isNull(tradesTable.userId);
+
+  const txUserFilter = userId
+    ? eq(transactionsTable.userId, userId)
+    : isNull(transactionsTable.userId);
+
   const [openTrades, closedTrades, txRows] = await Promise.all([
-    db.select().from(tradesTable).where(eq(tradesTable.status, "open")),
-    db.select().from(tradesTable).where(eq(tradesTable.status, "closed")),
-    db.select().from(transactionsTable),
+    db.select().from(tradesTable).where(and(eq(tradesTable.status, "open"),   userFilter)),
+    db.select().from(tradesTable).where(and(eq(tradesTable.status, "closed"), userFilter)),
+    db.select().from(transactionsTable).where(txUserFilter),
   ]);
 
   let totalCommissions = 0;
@@ -49,36 +60,28 @@ export async function computeBalance(): Promise<BalanceComponents> {
     totalCommissions += parseFloat((t.commission as string) ?? "0");
     if (t.closePrice && t.openPrice) {
       const lots = parseFloat(t.lots as string);
-      const cs = contractSize(t.symbol);
-      const priceDiff =
-        t.type === "buy"
-          ? parseFloat(t.closePrice as string) - parseFloat(t.openPrice as string)
-          : parseFloat(t.openPrice as string) - parseFloat(t.closePrice as string);
-      realizedPnl += priceDiff * lots * cs;
+      const cs   = contractSize(t.symbol);
+      const diff = t.type === "buy"
+        ? parseFloat(t.closePrice as string) - parseFloat(t.openPrice as string)
+        : parseFloat(t.openPrice as string)  - parseFloat(t.closePrice as string);
+      realizedPnl += diff * lots * cs;
     }
   }
 
-  let depositCredit = 0;
+  let depositCredit  = 0;
   let withdrawalDebit = 0;
   for (const tx of txRows) {
     const amt = parseFloat(tx.amount as string);
     const fee = parseFloat((tx.fee as string) ?? "1.00");
     if (tx.type === "deposit" && tx.status === "completed") {
-      depositCredit += amt - fee; // net after fee
-    } else if (
-      tx.type === "withdrawal" &&
-      (tx.status === "pending" || tx.status === "completed")
-    ) {
-      withdrawalDebit += amt + fee; // gross deduction (amount + fee locked immediately)
+      depositCredit += amt - fee;
+    } else if (tx.type === "withdrawal" && (tx.status === "pending" || tx.status === "completed")) {
+      withdrawalDebit += amt + fee;
     }
   }
 
   const balance = +(
-    INITIAL_BALANCE +
-    realizedPnl -
-    totalCommissions +
-    depositCredit -
-    withdrawalDebit
+    INITIAL_BALANCE + realizedPnl - totalCommissions + depositCredit - withdrawalDebit
   ).toFixed(2);
 
   return { balance, realizedPnl, totalCommissions, depositCredit, withdrawalDebit };

@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db, tradesTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { computeBalance } from "../lib/balance";
 import { contractSizeFor, liveBid } from "../lib/prices";
 
@@ -10,29 +10,26 @@ const LEVERAGE = "1:500";
 const ACCOUNT_NUMBER = "8472931";
 
 router.get("/wallet", async (req, res) => {
+  if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
   try {
     const openTrades = await db
       .select()
       .from(tradesTable)
-      .where(eq(tradesTable.status, "open"));
+      .where(and(eq(tradesTable.status, "open"), eq(tradesTable.userId, req.user.id)));
 
-    // Floating P&L from open positions — uses the SAME live price and contract
-    // size as the WebSocket broadcast and the positions table on the frontend.
     let floatingPnl = 0;
-    let margin = 0;
+    let margin      = 0;
     for (const t of openTrades) {
-      const lots       = parseFloat(t.lots as string);
-      const openPrice  = parseFloat(t.openPrice as string);
-      const cs         = contractSizeFor(t.symbol);           // shared formula
-      const curPrice   = liveBid[t.symbol] ?? openPrice;      // live mid-price
-      const priceDiff  = t.type === "buy"
-        ? curPrice - openPrice
-        : openPrice - curPrice;
-      floatingPnl += priceDiff * lots * cs;
-      margin      += (lots * cs * openPrice) / 500;
+      const lots      = parseFloat(t.lots as string);
+      const openPrice = parseFloat(t.openPrice as string);
+      const cs        = contractSizeFor(t.symbol);
+      const curPrice  = liveBid[t.symbol] ?? openPrice;
+      const priceDiff = t.type === "buy" ? curPrice - openPrice : openPrice - curPrice;
+      floatingPnl    += priceDiff * lots * cs;
+      margin         += (lots * cs * openPrice) / 500;
     }
 
-    const { balance } = await computeBalance();
+    const { balance } = await computeBalance(req.user.id);
 
     const equity      = +(balance + floatingPnl).toFixed(2);
     const freeMargin  = +(equity - margin).toFixed(2);
@@ -41,13 +38,13 @@ router.get("/wallet", async (req, res) => {
     res.json({
       balance,
       equity,
-      margin:       +margin.toFixed(2),
+      margin:        +margin.toFixed(2),
       freeMargin,
       marginLevel,
-      floatingPnl:  +floatingPnl.toFixed(2),
-      currency:     "USD",
+      floatingPnl:   +floatingPnl.toFixed(2),
+      currency:      "USD",
       accountNumber: ACCOUNT_NUMBER,
-      leverage:     LEVERAGE,
+      leverage:      LEVERAGE,
     });
   } catch (err) {
     req.log.error({ err }, "Error fetching wallet");

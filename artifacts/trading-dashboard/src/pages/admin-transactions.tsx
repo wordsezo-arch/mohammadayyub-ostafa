@@ -303,15 +303,22 @@ export default function AdminTransactions() {
           <span className="font-bold tracking-tight">TRADE PRO</span>
           <span className="text-muted-foreground text-sm">/ Admin</span>
         </div>
-        <div className="flex items-center gap-4">
-          <span className="text-xs text-muted-foreground hidden sm:inline">
-            Logged in as <span className="font-mono text-foreground">{check.userId}</span>
-          </span>
-          <Link href="/" className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors">
-            <ArrowLeft className="h-4 w-4" />Dashboard
+        <div className="flex items-center gap-2 sm:gap-4">
+          <nav className="flex items-center gap-1 sm:gap-2">
+            <span className="text-xs sm:text-sm font-semibold text-primary px-2 py-1 rounded bg-primary/10">
+              Transactions
+            </span>
+            <Link href="/admin/users"
+              className="text-xs sm:text-sm text-muted-foreground hover:text-foreground px-2 py-1 rounded hover:bg-muted transition-colors">
+              Users
+            </Link>
+          </nav>
+          <div className="w-px h-4 bg-border hidden sm:block" />
+          <Link href="/" className="flex items-center gap-1.5 text-xs sm:text-sm text-muted-foreground hover:text-foreground transition-colors">
+            <ArrowLeft className="h-4 w-4" /><span className="hidden sm:inline">Dashboard</span>
           </Link>
-          <button onClick={logout} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-destructive transition-colors">
-            <LogOut className="h-4 w-4" />Logout
+          <button onClick={logout} className="flex items-center gap-1.5 text-xs sm:text-sm text-muted-foreground hover:text-destructive transition-colors">
+            <LogOut className="h-4 w-4" /><span className="hidden sm:inline">Logout</span>
           </button>
         </div>
       </header>

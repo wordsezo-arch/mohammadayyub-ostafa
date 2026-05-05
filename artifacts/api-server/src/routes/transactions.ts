@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db, transactionsTable } from "@workspace/db";
-import { desc } from "drizzle-orm";
+import { desc, eq, and } from "drizzle-orm";
 import { computeBalance, TX_FEE } from "../lib/balance";
 
 const router = Router();
@@ -11,6 +11,7 @@ const MIN_AMOUNT = 10;
 function formatTx(tx: typeof transactionsTable.$inferSelect) {
   return {
     id: tx.id,
+    userId: tx.userId ?? null,
     type: tx.type,
     method: tx.method,
     amount: parseFloat(tx.amount as string),
@@ -26,12 +27,14 @@ function formatTx(tx: typeof transactionsTable.$inferSelect) {
   };
 }
 
-// GET /api/transactions — user's own transaction history
+// GET /api/transactions — authenticated user's own transaction history
 router.get("/transactions", async (req, res) => {
+  if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
   try {
     const rows = await db
       .select()
       .from(transactionsTable)
+      .where(eq(transactionsTable.userId, req.user.id))
       .orderBy(desc(transactionsTable.createdAt));
     res.json(rows.map(formatTx));
   } catch (err) {
@@ -54,7 +57,6 @@ router.post("/transactions/deposit", async (req, res) => {
     res.status(400).json({ error: `Minimum deposit is $${MIN_AMOUNT}.` }); return;
   }
 
-  // Validate optional screenshot
   const screenshotUrl: string | null = (() => {
     if (!rawScreenshot || typeof rawScreenshot !== "string") return null;
     if (!rawScreenshot.startsWith("data:image/")) return null;
@@ -64,6 +66,7 @@ router.post("/transactions/deposit", async (req, res) => {
 
   try {
     const [tx] = await db.insert(transactionsTable).values({
+      userId: req.user.id,
       type: "deposit",
       method: method as "crypto_trc20" | "card_visa" | "card_mastercard",
       amount: amount.toString(),
@@ -76,7 +79,7 @@ router.post("/transactions/deposit", async (req, res) => {
       screenshotUrl,
     }).returning();
 
-    req.log.info({ txId: tx.id, method, amount, fee: TX_FEE, hasScreenshot: !!screenshotUrl }, "Deposit created");
+    req.log.info({ txId: tx.id, method, amount, fee: TX_FEE, userId: req.user.id }, "Deposit created");
     res.status(201).json(formatTx(tx));
   } catch (err) {
     req.log.error({ err }, "Error creating deposit");
@@ -85,7 +88,6 @@ router.post("/transactions/deposit", async (req, res) => {
 });
 
 // POST /api/transactions/withdraw
-// The full amount + $1 fee is locked immediately (pending withdrawals are deducted from balance).
 router.post("/transactions/withdraw", async (req, res) => {
   if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
 
@@ -105,8 +107,7 @@ router.post("/transactions/withdraw", async (req, res) => {
   const totalDeduction = amount + TX_FEE;
 
   try {
-    // Check available balance BEFORE inserting (pending withdrawals already reduce balance via formula)
-    const { balance } = await computeBalance();
+    const { balance } = await computeBalance(req.user.id);
     if (balance < totalDeduction) {
       res.status(400).json({
         error: `Insufficient balance. You need $${totalDeduction.toFixed(2)} (amount + $${TX_FEE.toFixed(2)} fee) but your available balance is $${balance.toFixed(2)}.`,
@@ -115,21 +116,19 @@ router.post("/transactions/withdraw", async (req, res) => {
     }
 
     const [tx] = await db.insert(transactionsTable).values({
+      userId: req.user.id,
       type: "withdrawal",
       method: method as "crypto_trc20" | "card_visa" | "card_mastercard",
       amount: amount.toString(),
       fee: TX_FEE.toFixed(2),
       currency: method === "crypto_trc20" ? "USDT" : "USD",
-      status: "pending", // locked immediately — balance formula deducts pending withdrawals
+      status: "pending",
       address: typeof address === "string" ? address.trim() : null,
       cardLast4: typeof cardLast4 === "string" ? cardLast4 : null,
       note: typeof note === "string" ? note : `USDT TRC20 withdrawal — funds locked pending admin processing`,
     }).returning();
 
-    req.log.info(
-      { txId: tx.id, method, amount, fee: TX_FEE, totalDeduction, balanceBefore: balance },
-      "Withdrawal created — funds locked",
-    );
+    req.log.info({ txId: tx.id, method, amount, fee: TX_FEE, totalDeduction, userId: req.user.id }, "Withdrawal created");
     res.status(201).json(formatTx(tx));
   } catch (err) {
     req.log.error({ err }, "Error creating withdrawal");
