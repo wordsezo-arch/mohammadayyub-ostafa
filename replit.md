@@ -1,4 +1,4 @@
-# Trade Pro — Professional Trading Dashboard
+# NovaTrade — Professional Trading Dashboard
 
 ## Overview
 
@@ -12,7 +12,7 @@ pnpm workspace monorepo. React+Vite frontend, Express 5 API, PostgreSQL+Drizzle 
 | Frontend | React 19 + Vite + Tailwind CSS v4 + Wouter router |
 | Backend | Express 5 + Drizzle ORM + PostgreSQL |
 | Auth | Replit OIDC (openid-client) — session stored in `sessions` table |
-| Charts | lightweight-charts v5 (candlestick + volume histogram) |
+| Charts | TradingView Widget (candlestick, real-time) |
 | Real-time | WebSocket (`/ws`) — pushes all 6 symbol prices every second |
 | API contract | OpenAPI 3.1 spec → Orval → React Query hooks + Zod schemas |
 | Build | esbuild (api-server), Vite (frontend) |
@@ -27,74 +27,87 @@ pnpm workspace monorepo. React+Vite frontend, Express 5 API, PostgreSQL+Drizzle 
 - `lib/api-spec` — OpenAPI spec source; run codegen from here
 - `lib/api-client-react` — Generated React Query hooks (Orval output)
 - `lib/api-zod` — Generated Zod schemas + `AuthUser` type alias
-- `lib/db` — Drizzle schema: `users`, `sessions`, `trades`, `wallets`
-- `lib/replit-auth-web` — `useAuth()` React hook (composite lib, builds to dist/)
+- `lib/db` — Drizzle schema: `users`, `sessions`, `trades`, `transactions`, `settings`, `kyc`
 
-## Key Commands
+## Database Tables
 
-```bash
-pnpm run typecheck                              # full typecheck
-pnpm --filter @workspace/api-spec run codegen  # regen hooks + Zod from OpenAPI
-pnpm --filter @workspace/db run push           # push schema to dev DB
-```
+| Table | Purpose |
+|-------|---------|
+| `users` | Email/password auth accounts |
+| `sessions` | Auth sessions |
+| `trades` | Open + closed CFD positions |
+| `transactions` | Deposits + withdrawals (USDT TRC20, Whish Money) |
+| `settings` | Key-value store (spreads, offsets, commission) |
+| `kyc` | KYC submissions + document images (base64) |
 
-## Auth Flow
+## Brand
 
-1. Frontend calls `useAuth()` — checks `/api/auth/user`
-2. If `!isAuthenticated` → shows `LoginPage` with "Log in to continue"
-3. Login button → `/api/login?returnTo=/` → Replit OIDC → `/api/callback` → session cookie
-4. Session stored as `sid` httpOnly cookie, persisted in `sessions` table
-5. `authMiddleware` runs on every request, attaches `req.user`
+- **Name**: NovaTrade
+- **Logo**: TrendingUp icon + "Nova" white + "Trade" primary-blue
+- **Admin email**: wordsezo@gmail.com
 
-## Protected Routes (require session)
+## Key Features
 
-- `POST /api/trades` — open position
-- `POST /api/trades/:id/close` — close position
-- `POST /api/transactions/deposit` — submit deposit request
-- `POST /api/transactions/withdraw` — submit withdrawal request
+### Trading Engine
+- LEVERAGE = 500:1, STOP_OUT_LEVEL = 50%
+- SL/TP auto-execution engine (`sltpEngine.ts`) polling every 2s
+- Stop-out engine (`stopout.ts`) closing positions at 50% margin level
+- Commission per trade (configurable via admin)
+- Spread overlay per symbol (configurable via admin)
+- Price offset per symbol (configurable via admin)
 
-## Admin System
+### Cashier
+- **USDT TRC20 deposits**: Unique address `TDyFCozZakn6mzLwqHidQQmUv53HT77XVB`, TXID verification via TronScan API
+- **Whish Money deposits** (Lebanon): +961 81 059 623, step-by-step guide
+- **USDT TRC20 withdrawals**: Free margin check, admin approval flow
+- **Whish Money withdrawals**: Lebanese phone validation, name field, 24hr confirmation screen
+- TX_FEE = $1 per withdrawal; MIN_DEPOSIT = $10; MIN_WITHDRAW = $10
 
-- `GET /api/admin/check` — public; returns `{isAdmin, userId, configured}` for setup guidance
-- `GET /api/admin/transactions` — all transactions (admin only)
-- `POST /api/admin/transactions/:id/approve` — sets status = `completed` (admin only)
-- `POST /api/admin/transactions/:id/reject` — sets status = `cancelled` (admin only)
-- Guard: `adminMiddleware` (`artifacts/api-server/src/middlewares/adminMiddleware.ts`) — checks `req.user.id === ADMIN_USER_ID`
-- **Setup:** set `ADMIN_USER_ID` env var (shared) to your Replit user ID. Navigate to `/admin/transactions` while NOT yet configured to see your user ID displayed.
-- Admin page (`/admin/transactions`) renders with its own standalone layout (no sidebar); for admin users only the sidebar shows an "Admin" nav link (ShieldCheck icon)
+### KYC Module
+- User flow: 4-step (doc type → doc upload → selfie → review/submit)
+- Document types: Passport, National ID, Driver's License
+- Status: unverified → pending → approved/rejected
+- Admin review: `/admin/kyc` page with image lightbox, approve/reject with note
+- Trading gate: KYC required before opening any trade (redirects to /kyc if not approved)
+- Nav indicator: pulsing dot on KYC nav item when not verified
 
-## Cashier System
+### Legal Pages (public, no auth)
+- `/terms` — Terms of Service
+- `/privacy` — Privacy Policy
+- `/risk-warning` — Full CFD/Forex Risk Warning
+- Footer on all main pages with risk warning, legal links, WhatsApp support
 
-- `transactions` DB table: `id`, `type` (deposit/withdrawal), `method` (crypto_trc20/card_visa/card_mastercard), `amount`, `currency`, `status` (pending/completed/failed/cancelled), `address`, `cardLast4`, `note`, `createdAt`, `updatedAt`
-- Wallet balance = `$10,000 initial + realizedPnl - commissions + completedDeposits - completedWithdrawals` (all dynamic from DB)
-- Deposit address (USDT TRC20): `TQoHnbLvnx8YYBtmLDrKijFp9xWkTRAMZV`
-- Commission: $1 fixed per trade (regardless of lot size or symbol)
+### Live Support
+- Tawk.to widget component at `artifacts/trading-dashboard/src/components/tawk.tsx`
+- Replace `TAWK_PROPERTY_ID` constant with your property ID from dashboard.tawk.to
 
-## Frontend Architecture
+### Admin Dashboard
+- `/admin/transactions` — Deposit approve/reject, withdrawal complete/reject, TXID verify
+- `/admin/users` — User management, balance adjustment
+- `/admin/kyc` — KYC review panel with document image viewer
 
-- `TradingProvider` (context) — single WebSocket connection shared across all components
-  - `useTradingContext()` — gives `prices`, `watchlist`, `connected`, `activeSymbol`, `setActiveSymbol`
-- `Layout` — reads from context for live alerts and wallet stats
-- `Terminal` — reads + sets `activeSymbol` via context; candlestick chart + order panel + positions table
-- `AlertsPanel` — price alerts with toast notifications, persisted in localStorage
-- `CandlestickChart` — draggable SL/TP price lines (mousedown → mousemove → mouseup)
+## Key Files
 
-## Instruments & Contract Sizes
+| File | Purpose |
+|------|---------|
+| `artifacts/api-server/src/routes/transactions.ts` | Deposit/withdraw + TXID verify + Whish |
+| `artifacts/api-server/src/routes/kyc.ts` | KYC submit + status endpoints |
+| `artifacts/api-server/src/routes/admin.ts` | Admin panel endpoints incl. KYC approve/reject |
+| `artifacts/api-server/src/lib/balance.ts` | `computeWallet()` — equity, freeMargin, P&L |
+| `artifacts/api-server/src/lib/tronVerify.ts` | TronScan on-chain TXID verification |
+| `artifacts/api-server/src/lib/sltpEngine.ts` | SL/TP auto-execution loop |
+| `artifacts/trading-dashboard/src/pages/kyc.tsx` | User KYC 4-step flow |
+| `artifacts/trading-dashboard/src/pages/admin-kyc.tsx` | Admin KYC review |
+| `artifacts/trading-dashboard/src/pages/cashier.tsx` | Full cashier with USDT+Whish |
+| `artifacts/trading-dashboard/src/components/layout.tsx` | Main layout with NovaTrade branding, footer, Tawk.to |
+| `artifacts/trading-dashboard/src/components/footer.tsx` | Professional footer |
+| `artifacts/trading-dashboard/src/components/tawk.tsx` | Tawk.to chat widget |
+| `lib/db/src/schema/kyc.ts` | KYC DB schema |
 
-| Symbol | Contract Size | SL/TP Quick Offsets |
-|--------|--------------|---------------------|
-| XAUUSD | 100 oz | 5 / 10 / 20 |
-| XAGUSD | 100 oz | 0.1 / 0.25 / 0.5 |
-| EURUSD | 100,000 | 0.0005 / 0.001 / 0.002 |
-| GBPUSD | 100,000 | 0.0005 / 0.001 / 0.002 |
-| USDJPY | 100,000 | 0.1 / 0.25 / 0.5 |
-| BTCUSD | 1 BTC | 100 / 250 / 500 |
+## Migrations
 
-## Codegen Note
+Run: `pnpm --filter @workspace/db run push-force`
 
-After running codegen, `lib/api-zod/src/index.ts` must only contain:
-```ts
-export * from "./generated/api/api";
-// AuthUser type alias (keep this — derived from GetCurrentAuthUserResponse)
-```
-Orval does not accumulate stale exports but verify after each run.
+## Codegen
+
+Run: `pnpm --filter @workspace/api-spec run codegen`

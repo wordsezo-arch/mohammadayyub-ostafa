@@ -79,7 +79,7 @@ export default function ResetPasswordPage() {
             <Activity className="h-7 w-7 text-primary" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">TRADE PRO</h1>
+            <h1 className="text-2xl font-bold tracking-tight">Nova<span className="text-primary">Trade</span></h1>
             <p className="text-xs text-muted-foreground">Professional Trading Platform</p>
           </div>
         </div>

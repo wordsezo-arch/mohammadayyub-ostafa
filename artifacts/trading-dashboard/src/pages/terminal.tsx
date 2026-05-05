@@ -13,7 +13,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, useQuery } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -121,6 +122,13 @@ export default function Terminal() {
 
   const queryClient = useQueryClient();
   const { toast }   = useToast();
+  const [, navigate] = useLocation();
+
+  const { data: kycStatus } = useQuery<{ status: string }>({
+    queryKey: ["kyc-status"],
+    queryFn:  () => fetch("/api/kyc/status", { credentials: "include" }).then(r => r.json()),
+    staleTime: 30_000,
+  });
 
   const livePrice = prices[activeSymbol] ?? null;
 
@@ -305,6 +313,17 @@ export default function Terminal() {
   const hasSufficientFunds = wallet != null && freeMargin >= totalTradeCost;
 
   const handleOpenTrade = (type: "buy" | "sell") => {
+    // ── KYC gate ─────────────────────────────────────────────────────────────
+    if (kycStatus && kycStatus.status !== "approved") {
+      const msg =
+        kycStatus.status === "pending"
+          ? "Your KYC is under review. You can trade once approved (typically 24–48 hrs)."
+          : "Identity verification required. Please complete KYC to start trading.";
+      toast({ title: "KYC Required", description: msg, variant: "destructive" });
+      navigate("/kyc");
+      return;
+    }
+
     // ── Client-side guard (server enforces this too, but fail fast in UI) ──
     if (!hasSufficientFunds) {
       toast({

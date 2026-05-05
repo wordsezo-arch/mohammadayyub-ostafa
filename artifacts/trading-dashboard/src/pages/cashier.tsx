@@ -896,7 +896,7 @@ function HistoryTab() {
 
 // ── Whish Money constants ─────────────────────────────────────────────────────
 const WHISH_PHONE       = "+961 81 059 623";
-const WHISH_ACCOUNT_NAME = "TradePro Lebanon";
+const WHISH_ACCOUNT_NAME = "NovaTrade Lebanon";
 
 // ── Whish Money Deposit Tab ───────────────────────────────────────────────────
 function WhishDepositTab() {

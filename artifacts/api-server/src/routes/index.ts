@@ -7,6 +7,7 @@ import tradesRouter from "./trades";
 import transactionsRouter from "./transactions";
 import adminRouter from "./admin";
 import stripeRouter from "./stripe";
+import kycRouter    from "./kyc";
 
 const router: IRouter = Router();
 
@@ -18,5 +19,6 @@ router.use(tradesRouter);
 router.use(transactionsRouter);
 router.use(adminRouter);
 router.use(stripeRouter);
+router.use(kycRouter);
 
 export default router;

@@ -11,10 +11,15 @@ import Terminal            from "@/pages/terminal";
 import History             from "@/pages/history";
 import Summary             from "@/pages/summary";
 import Cashier             from "@/pages/cashier";
+import KycPage             from "@/pages/kyc";
 import AdminTransactions   from "@/pages/admin-transactions";
 import AdminUsers          from "@/pages/admin-users";
+import AdminKyc            from "@/pages/admin-kyc";
 import LoginPage           from "@/pages/login";
 import ResetPasswordPage   from "@/pages/reset-password";
+import TermsOfService      from "@/pages/terms";
+import PrivacyPolicy       from "@/pages/privacy";
+import RiskWarningPage     from "@/pages/risk-warning";
 import NotFound            from "@/pages/not-found";
 
 const queryClient = new QueryClient();
@@ -41,26 +46,31 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 function Router() {
   return (
     <Switch>
-      {/* /reset-password is public — no auth required */}
+      {/* Public routes — no auth required */}
       <Route path="/reset-password" component={ResetPasswordPage} />
+      <Route path="/terms"          component={TermsOfService}   />
+      <Route path="/privacy"        component={PrivacyPolicy}     />
+      <Route path="/risk-warning"   component={RiskWarningPage}   />
 
       {/* Everything else requires authentication */}
       <Route>
         <AuthGuard>
-          {/* TradingProvider lives inside AuthGuard so WS only opens when authed */}
           <TradingProvider>
             <Switch>
               {/* Admin pages — standalone layout */}
               <Route path="/admin/transactions" component={AdminTransactions} />
-              <Route path="/admin/users"        component={AdminUsers} />
+              <Route path="/admin/users"        component={AdminUsers}        />
+              <Route path="/admin/kyc"          component={AdminKyc}          />
+
               {/* All other pages share the trading Layout */}
               <Route>
                 <Layout>
                   <Switch>
-                    <Route path="/"         component={Terminal} />
-                    <Route path="/history"  component={History} />
-                    <Route path="/summary"  component={Summary} />
-                    <Route path="/cashier"  component={Cashier} />
+                    <Route path="/"             component={Terminal}  />
+                    <Route path="/history"      component={History}   />
+                    <Route path="/summary"      component={Summary}   />
+                    <Route path="/cashier"      component={Cashier}   />
+                    <Route path="/kyc"          component={KycPage}   />
                     <Route component={NotFound} />
                   </Switch>
                 </Layout>

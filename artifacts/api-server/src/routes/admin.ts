@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { db, transactionsTable, tradesTable, usersTable } from "@workspace/db";
-import { eq, desc, and, or, ilike } from "drizzle-orm";
+import { db, transactionsTable, tradesTable, usersTable, kycTable } from "@workspace/db";
+import { eq, desc, and, or, ilike, inArray } from "drizzle-orm";
 import { adminMiddleware } from "../middlewares/adminMiddleware";
 import {
   priceOffsets, setOffset,
@@ -384,6 +384,59 @@ router.get("/admin/platform-profit", adminMiddleware, async (req, res) => {
     });
   } catch (err) {
     req.log.error({ err }, "Admin: error fetching platform profit");
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// ── KYC Admin ─────────────────────────────────────────────────────────────────
+
+router.get("/admin/kyc", adminMiddleware, async (req, res) => {
+  try {
+    const allKyc = await db.select().from(kycTable).orderBy(desc(kycTable.submittedAt));
+    const userIds = allKyc.map(k => k.userId);
+    const users   = userIds.length > 0
+      ? await db.select({ id: usersTable.id, email: usersTable.email, firstName: usersTable.firstName, lastName: usersTable.lastName })
+          .from(usersTable).where(inArray(usersTable.id, userIds))
+      : [];
+    const userMap = Object.fromEntries(users.map(u => [u.id, u]));
+    res.json(allKyc.map(k => ({
+      ...k,
+      userEmail: userMap[k.userId]?.email   ?? k.userId,
+      userName:  [userMap[k.userId]?.firstName, userMap[k.userId]?.lastName].filter(Boolean).join(" ") || null,
+    })));
+  } catch (err) {
+    req.log.error({ err }, "Admin: error listing KYC");
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+router.post("/admin/kyc/:id/approve", adminMiddleware, async (req, res) => {
+  const id = parseInt(req.params.id as string, 10);
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid ID" }); return; }
+  try {
+    await db.update(kycTable).set({ status: "approved", adminNote: null, reviewedAt: new Date() }).where(eq(kycTable.id, id));
+    req.log.info({ kycId: id }, "Admin: KYC approved");
+    res.json({ success: true });
+  } catch (err) {
+    req.log.error({ err }, "Admin: error approving KYC");
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+router.post("/admin/kyc/:id/reject", adminMiddleware, async (req, res) => {
+  const id = parseInt(req.params.id as string, 10);
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid ID" }); return; }
+  const { note } = req.body as { note?: string };
+  try {
+    await db.update(kycTable).set({
+      status:     "rejected",
+      adminNote:  typeof note === "string" && note.trim() ? note.trim() : null,
+      reviewedAt: new Date(),
+    }).where(eq(kycTable.id, id));
+    req.log.info({ kycId: id }, "Admin: KYC rejected");
+    res.json({ success: true });
+  } catch (err) {
+    req.log.error({ err }, "Admin: error rejecting KYC");
     res.status(500).json({ error: "Internal server error" });
   }
 });

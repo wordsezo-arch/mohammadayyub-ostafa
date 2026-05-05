@@ -58,7 +58,7 @@ router.post("/stripe/create-checkout", async (req, res) => {
             unit_amount: Math.round(amountN * 100), // Stripe uses cents
             product_data: {
               name: "Account Deposit",
-              description: `Trade Pro trading account – ${method === "card_visa" ? "Visa" : "Mastercard"}`,
+              description: `NovaTrade trading account – ${method === "card_visa" ? "Visa" : "Mastercard"}`,
             },
           },
           quantity: 1,

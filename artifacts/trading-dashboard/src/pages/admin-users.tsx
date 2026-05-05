@@ -542,8 +542,8 @@ export default function AdminUsers() {
       {/* Header */}
       <header className="h-14 flex items-center justify-between px-4 sm:px-6 border-b border-border bg-card shrink-0">
         <div className="flex items-center gap-2 sm:gap-3">
-          <Activity className="h-5 w-5 text-primary" />
-          <span className="font-bold tracking-tight text-sm sm:text-base">TRADE PRO</span>
+          <TrendingUp className="h-5 w-5 text-primary" />
+          <span className="font-bold tracking-tight text-sm sm:text-base">Nova<span className="text-primary">Trade</span></span>
           <span className="text-muted-foreground text-xs sm:text-sm">/ Admin</span>
         </div>
         <div className="flex items-center gap-2 sm:gap-4">
@@ -555,6 +555,10 @@ export default function AdminUsers() {
             <span className="text-xs sm:text-sm font-semibold text-primary px-2 py-1 rounded bg-primary/10">
               Users
             </span>
+            <Link href="/admin/kyc"
+              className="text-xs sm:text-sm text-muted-foreground hover:text-foreground px-2 py-1 rounded hover:bg-muted transition-colors">
+              KYC
+            </Link>
           </nav>
           <div className="w-px h-4 bg-border hidden sm:block" />
           <Link href="/" className="flex items-center gap-1 text-xs sm:text-sm text-muted-foreground hover:text-foreground transition-colors">
