@@ -7,64 +7,51 @@ interface AuthState {
   user: AuthUser | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: () => void;
-  logout: () => void;
-}
-
-/** Derive the app's base path from the HTML <base> tag or document.baseURI */
-function getBasePath(): string {
-  try {
-    const base = new URL(document.baseURI).pathname;
-    return base.replace(/\/+$/, "") || "/";
-  } catch {
-    return "/";
-  }
+  logout: () => Promise<void>;
+  refreshUser: () => Promise<void>;
 }
 
 export function useAuth(): AuthState {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  const fetchUser = useCallback(async () => {
+    try {
+      const res = await fetch("/api/auth/user", { credentials: "include" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { user: AuthUser | null };
+      setUser(data.user ?? null);
+    } catch {
+      setUser(null);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    let cancelled = false;
+    void fetchUser();
+  }, [fetchUser]);
 
-    fetch("/api/auth/user", { credentials: "include" })
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<{ user: AuthUser | null }>;
-      })
-      .then((data) => {
-        if (!cancelled) {
-          setUser(data.user ?? null);
-          setIsLoading(false);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setUser(null);
-          setIsLoading(false);
-        }
+  const logout = useCallback(async () => {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
       });
-
-    return () => {
-      cancelled = true;
-    };
+    } catch { /* ignore network errors */ }
+    setUser(null);
   }, []);
 
-  const login = useCallback(() => {
-    const base = getBasePath();
-    window.location.href = `/api/login?returnTo=${encodeURIComponent(base)}`;
-  }, []);
-
-  const logout = useCallback(() => {
-    window.location.href = "/api/logout";
-  }, []);
+  const refreshUser = useCallback(async () => {
+    setIsLoading(true);
+    await fetchUser();
+  }, [fetchUser]);
 
   return {
     user,
     isLoading,
     isAuthenticated: !!user,
-    login,
     logout,
+    refreshUser,
   };
 }

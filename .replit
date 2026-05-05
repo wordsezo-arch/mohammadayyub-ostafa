@@ -56,3 +56,4 @@ externalPort = 3000
 
 [userenv.shared]
 ADMIN_USER_ID = "58615973"
+ADMIN_EMAIL = "wordsezo@gmail.com"
