@@ -452,9 +452,9 @@ export default function Terminal() {
               <div className="space-y-1.5">
                 <Label className="text-xs text-muted-foreground uppercase tracking-wider">Lot Size</Label>
                 <Input
-                  type="number" step="0.01" min="0.01" max="100"
+                  type="text" inputMode="decimal"
                   value={lots}
-                  onChange={(e) => setLots(e.target.value)}
+                  onChange={(e) => setLots(e.target.value.replace(/[^\d.]/g, ""))}
                   onBlur={(e) => {
                     const v = parseFloat(e.target.value);
                     if (isNaN(v) || v < 0.01) { setLots("0.01"); return; }
@@ -486,10 +486,10 @@ export default function Terminal() {
                   )}
                 </div>
                 <Input
-                  type="number" step="any"
+                  type="text" inputMode="decimal"
                   placeholder={livePrice ? `e.g. ${fmt(livePrice.bid - quickOffsets[1])}` : "Price"}
                   value={sl}
-                  onChange={(e) => setSl(e.target.value)}
+                  onChange={(e) => setSl(e.target.value.replace(/[^\d.]/g, ""))}
                   className="font-mono text-destructive placeholder:text-muted-foreground/50"
                 />
                 {livePrice && (
@@ -519,10 +519,10 @@ export default function Terminal() {
                   )}
                 </div>
                 <Input
-                  type="number" step="any"
+                  type="text" inputMode="decimal"
                   placeholder={livePrice ? `e.g. ${fmt(livePrice.bid + quickOffsets[1])}` : "Price"}
                   value={tp}
-                  onChange={(e) => setTp(e.target.value)}
+                  onChange={(e) => setTp(e.target.value.replace(/[^\d.]/g, ""))}
                   className="font-mono text-success placeholder:text-muted-foreground/50"
                 />
                 {livePrice && (
