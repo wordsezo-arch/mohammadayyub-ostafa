@@ -3,7 +3,7 @@ import { db } from "@workspace/db";
 import { tradesTable } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
 import { OpenTradeBody, CloseTradeParams, GetTradeHistoryQueryParams } from "@workspace/api-zod";
-import { executionPrice, contractSizeFor, liveBid, priceDp } from "../lib/prices";
+import { executionPrice, contractSizeFor, liveBid, priceDp, commissionPerTrade } from "../lib/prices";
 
 const router = Router();
 
@@ -78,9 +78,11 @@ router.post("/trades", async (req, res) => {
   try {
     const { symbol, type, lots, stopLoss, takeProfit } = body.data;
 
-    // Use the live shared price — same value the client just saw on screen
-    const openPrice  = executionPrice(symbol, type);
-    const commission = 0; // No commission
+    // Execute at mid ± spread/2 — same price shown on the Buy/Sell button
+    const openPrice = executionPrice(symbol, type);
+
+    // Apply the current global commission — deducted from balance via balance.ts
+    const commission = commissionPerTrade;
 
     const [trade] = await db.insert(tradesTable).values({
       symbol,
@@ -89,11 +91,12 @@ router.post("/trades", async (req, res) => {
       openPrice:  openPrice.toString(),
       stopLoss:   stopLoss?.toString()    ?? null,
       takeProfit: takeProfit?.toString()  ?? null,
-      commission: commission.toString(),
+      commission: commission.toFixed(2),
       swap:       "0",
       status:     "open",
     }).returning();
 
+    req.log.info({ symbol, type, lots, openPrice, commission }, "Trade opened");
     res.status(201).json(formatTrade(trade));
   } catch (err) {
     req.log.error({ err }, "Error opening trade");
@@ -115,7 +118,7 @@ router.post("/trades/:id/close", async (req, res) => {
     if (!existing)                   { res.status(404).json({ error: "Trade not found" });     return; }
     if (existing.status !== "open")  { res.status(400).json({ error: "Trade already closed" }); return; }
 
-    // Close at the current live bid (market execution)
+    // Close at the current live mid-price (market execution, no spread on close)
     const closePrice = liveBid[existing.symbol]
       ?? parseFloat(existing.openPrice as string);
 

@@ -11,10 +11,10 @@ import {
 export interface WsSymbolPrice {
   symbol:    string;
   name:      string;
-  bid:       number;   // raw + current server offset
+  bid:       number;   // raw + current server offset (mid-price)
   ask:       number;
   raw:       number;   // price direct from data source, NO offset applied
-  spread:    number;
+  spread:    number;   // full spread in price units (admin-configured)
   change:    number;
   changePct: number;
   prev:      number;
@@ -25,13 +25,15 @@ export interface WsSymbolPrice {
 }
 
 interface TradingContextValue {
-  prices:          Record<string, WsSymbolPrice>;
-  watchlist:       WsSymbolPrice[];
-  connected:       boolean;
-  activeSymbol:    string;
-  setActiveSymbol: (s: string) => void;
+  prices:              Record<string, WsSymbolPrice>;
+  watchlist:           WsSymbolPrice[];
+  connected:           boolean;
+  activeSymbol:        string;
+  setActiveSymbol:     (s: string) => void;
   /** Current admin price offsets, fetched every 5 s. Key = symbol, value = offset. */
-  offsets:         Record<string, number>;
+  offsets:             Record<string, number>;
+  /** Global commission per trade (USD), fetched every 30 s. */
+  commissionPerTrade:  number;
 }
 
 const TradingContext = createContext<TradingContextValue | null>(null);
@@ -59,10 +61,11 @@ export function TradingProvider({ children }: { children: ReactNode }) {
   const dirtyRef  = useRef(false);
   const rafRef    = useRef<number>(0);
 
-  const [prices,      setPrices]      = useState<Record<string, WsSymbolPrice>>({});
-  const [connected,   setConnected]   = useState(false);
-  const [activeSymbol, setActiveSymbol] = useState("XAUUSD");
-  const [offsets,     setOffsets]     = useState<Record<string, number>>({});
+  const [prices,             setPrices]             = useState<Record<string, WsSymbolPrice>>({});
+  const [connected,          setConnected]          = useState(false);
+  const [activeSymbol,       setActiveSymbol]       = useState("XAUUSD");
+  const [offsets,            setOffsets]            = useState<Record<string, number>>({});
+  const [commissionPerTrade, setCommissionPerTrade] = useState(0);
 
   const wsRef          = useRef<WebSocket | null>(null);
   const retryRef       = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -186,8 +189,6 @@ export function TradingProvider({ children }: { children: ReactNode }) {
   }, [connect, startFallback, stopFallback]);
 
   // ── Offset polling: fetch admin price offsets every 5 s ──────────────────
-  // This ensures the terminal always has the latest offset to apply client-side,
-  // so buttons reflect changes the moment the admin hits Apply — no page refresh.
   useEffect(() => {
     const fetchOffsets = () => {
       fetch("/api/admin/price-offsets", { credentials: "include" })
@@ -200,10 +201,26 @@ export function TradingProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(id);
   }, []);
 
+  // ── Commission polling: fetch global commission every 30 s ────────────────
+  useEffect(() => {
+    const fetchCommission = () => {
+      fetch("/api/admin/commission", { credentials: "include" })
+        .then(r => r.ok ? r.json() as Promise<{ commissionPerTrade: number }> : Promise.resolve(null))
+        .then(data => { if (data) setCommissionPerTrade(data.commissionPerTrade ?? 0); })
+        .catch(() => {/* ignore */});
+    };
+    fetchCommission();
+    const id = setInterval(fetchCommission, 30_000);
+    return () => clearInterval(id);
+  }, []);
+
   const watchlist = Object.values(prices);
 
   return (
-    <TradingContext.Provider value={{ prices, watchlist, connected, activeSymbol, setActiveSymbol, offsets }}>
+    <TradingContext.Provider value={{
+      prices, watchlist, connected, activeSymbol, setActiveSymbol,
+      offsets, commissionPerTrade,
+    }}>
       {children}
     </TradingContext.Provider>
   );

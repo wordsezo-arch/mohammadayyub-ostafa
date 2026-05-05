@@ -103,7 +103,7 @@ function quickOffsetsFor(symbol: string): [number, number, number] {
 }
 
 export default function Terminal() {
-  const { prices, watchlist, connected, activeSymbol, setActiveSymbol, offsets } = useTradingContext();
+  const { prices, watchlist, connected, activeSymbol, setActiveSymbol, offsets, commissionPerTrade } = useTradingContext();
 
   const [lots, setLots] = useState("0.1");
   const [sl,   setSl]   = useState("");
@@ -114,20 +114,32 @@ export default function Terminal() {
 
   const livePrice = prices[activeSymbol] ?? null;
 
-  // ── Displayed price ───────────────────────────────────────────────────────
-  // Backend connects to wss://data.tradingview.com — the same real-time feed
-  // the chart uses — and pushes every tick over our WebSocket. The admin
-  // offset is added on top; when offset = 0 this equals the chart's last price.
+  // ── Displayed prices ──────────────────────────────────────────────────────
+  // Backend connects to wss://data.tradingview.com — same feed as the chart.
+  // Admin offset nudges the mid-price; admin spread splits it into buy/sell.
   const currentOffset = offsets[activeSymbol] ?? 0;
-  const rawBid        = livePrice != null
+  const spreadFull    = livePrice?.spread ?? 0;
+  const spreadHalf    = spreadFull / 2;
+
+  // Mid-price (what the chart shows)
+  const rawMid = livePrice != null
     ? +((livePrice.raw ?? livePrice.bid) + currentOffset).toFixed(
         livePrice.raw != null ? dp(livePrice.raw) : dp(livePrice.bid))
     : null;
 
-  // Smooth animated price for buttons / header — counts to each new value
-  // over 300 ms so the display moves continuously rather than jumping.
-  const pricePrecision = rawBid != null ? dp(rawBid) : (livePrice?.bid != null ? dp(livePrice.bid) : 2);
-  const animatedBid    = useAnimatedNumber(rawBid, pricePrecision);
+  // Buy  = mid + half-spread (trader pays the ask)
+  // Sell = mid - half-spread (trader receives the bid)
+  const pricePrecision = rawMid != null ? dp(rawMid) : (livePrice?.bid != null ? dp(livePrice.bid) : 2);
+  const rawBuyPrice  = rawMid != null ? +(rawMid + spreadHalf).toFixed(pricePrecision) : null;
+  const rawSellPrice = rawMid != null ? +(rawMid - spreadHalf).toFixed(pricePrecision) : null;
+
+  // Keep rawBid as the mid-price alias used by SL/TP helpers and R/R calc
+  const rawBid = rawMid;
+
+  // Smooth animated prices for buttons / header
+  const animatedMid  = useAnimatedNumber(rawMid,      pricePrecision);
+  const animatedBuy  = useAnimatedNumber(rawBuyPrice,  pricePrecision);
+  const animatedSell = useAnimatedNumber(rawSellPrice, pricePrecision);
 
   // Flash animation on price tick
   const prevBidRef = useRef<number | null>(null);
@@ -379,7 +391,7 @@ export default function Terminal() {
                         flash === "up" ? "text-success" : flash === "down" ? "text-destructive" : ""
                       }`}
                     >
-                      {fmt(animatedBid ?? rawBid ?? livePrice.bid)}
+                      {fmt(animatedMid ?? rawMid ?? livePrice.bid)}
                     </span>
                     <span
                       className={`text-xs font-medium px-2 py-0.5 rounded shrink-0 ${
@@ -418,29 +430,47 @@ export default function Terminal() {
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
 
-              {/* Sell / Buy — both show the same live mid-price */}
+              {/* Sell / Buy — split by half-spread (Sell = mid − half, Buy = mid + half) */}
               {livePrice ? (
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() => handleOpenTrade("sell")}
-                    disabled={openTrade.isPending || !livePrice}
-                    className="bg-destructive/10 border border-destructive/30 hover:bg-destructive hover:border-destructive active:scale-95 p-3 rounded-lg flex flex-col items-center transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed group"
-                  >
-                    <span className="text-xs text-muted-foreground group-hover:text-destructive-foreground uppercase mb-1 tracking-wide font-semibold transition-colors">Sell</span>
-                    <span className={`text-base font-mono font-bold text-destructive group-hover:text-destructive-foreground transition-colors ${flash === "down" ? "opacity-50" : ""}`}>
-                      {fmt(animatedBid ?? rawBid ?? livePrice.bid)}
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      onClick={() => handleOpenTrade("sell")}
+                      disabled={openTrade.isPending || !livePrice}
+                      className="bg-destructive/10 border border-destructive/30 hover:bg-destructive hover:border-destructive active:scale-95 p-3 rounded-lg flex flex-col items-center transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed group"
+                    >
+                      <span className="text-xs text-muted-foreground group-hover:text-destructive-foreground uppercase mb-1 tracking-wide font-semibold transition-colors">Sell</span>
+                      <span className={`text-base font-mono font-bold text-destructive group-hover:text-destructive-foreground transition-colors ${flash === "down" ? "opacity-50" : ""}`}>
+                        {fmt(animatedSell ?? rawSellPrice ?? livePrice.bid)}
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => handleOpenTrade("buy")}
+                      disabled={openTrade.isPending || !livePrice}
+                      className="bg-success/10 border border-success/30 hover:bg-success hover:border-success active:scale-95 p-3 rounded-lg flex flex-col items-center transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed group"
+                    >
+                      <span className="text-xs text-muted-foreground group-hover:text-success-foreground uppercase mb-1 tracking-wide font-semibold transition-colors">Buy</span>
+                      <span className={`text-base font-mono font-bold text-success group-hover:text-success-foreground transition-colors ${flash === "up" ? "opacity-50" : ""}`}>
+                        {fmt(animatedBuy ?? rawBuyPrice ?? livePrice.bid)}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Spread + Commission info row */}
+                  <div className="flex items-center justify-between text-[10px] text-muted-foreground px-0.5">
+                    <span>
+                      Spread:{" "}
+                      <span className="font-mono text-foreground">
+                        {spreadFull > 0 ? fmt(spreadFull) : "—"}
+                      </span>
                     </span>
-                  </button>
-                  <button
-                    onClick={() => handleOpenTrade("buy")}
-                    disabled={openTrade.isPending || !livePrice}
-                    className="bg-success/10 border border-success/30 hover:bg-success hover:border-success active:scale-95 p-3 rounded-lg flex flex-col items-center transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed group"
-                  >
-                    <span className="text-xs text-muted-foreground group-hover:text-success-foreground uppercase mb-1 tracking-wide font-semibold transition-colors">Buy</span>
-                    <span className={`text-base font-mono font-bold text-success group-hover:text-success-foreground transition-colors ${flash === "up" ? "opacity-50" : ""}`}>
-                      {fmt(animatedBid ?? rawBid ?? livePrice.bid)}
+                    <span>
+                      Commission:{" "}
+                      <span className={`font-mono ${commissionPerTrade > 0 ? "text-yellow-400" : "text-foreground"}`}>
+                        {commissionPerTrade > 0 ? `$${commissionPerTrade.toFixed(2)}/trade` : "Free"}
+                      </span>
                     </span>
-                  </button>
+                  </div>
                 </div>
               ) : (
                 <Skeleton className="h-16 w-full rounded-lg" />

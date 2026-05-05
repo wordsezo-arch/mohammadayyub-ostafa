@@ -4,7 +4,7 @@ import { runMigrations } from "stripe-replit-sync";
 import app from "./app";
 import { logger } from "./lib/logger";
 import { getStripeSync } from "./stripeClient";
-import { SYMBOLS_CONFIG, BASE, liveBid, liveAsk, priceDp } from "./lib/prices";
+import { SYMBOLS_CONFIG, BASE, liveBid, liveAsk, priceDp, priceSpread } from "./lib/prices";
 import { startLivePriceFeed, onPriceUpdated } from "./lib/priceFeed";
 
 const rawPort = process.env["PORT"];
@@ -54,7 +54,7 @@ function buildPayload(): string {
     return {
       symbol, name, bid, ask,
       raw:      +base.toFixed(dp),   // unmodified price from data source (no offset)
-      spread:   0,
+      spread:   priceSpread[symbol] ?? 0,
       change,   changePct,
       prev,
       trending: bid > prev ? "up" : bid < prev ? "down" : "flat",

@@ -1,10 +1,11 @@
 /**
- * Canonical live-price store — single mid-price, no spread.
+ * Canonical live-price store — single mid-price, spread applied at execution.
  *
- * priceOffsets lets an admin nudge any symbol's displayed price by a fixed
- * number of cents/pips to close any residual gap between the chart source
- * (OANDA:XAUUSD, etc.) and the backend API data source (Stooq spot).
- * The offset is held in memory and reset on restart — intentionally simple.
+ * priceOffsets:  admin nudge per symbol to close any residual chart gap.
+ * priceSpread:   per-symbol spread (full spread in price units, e.g. 0.30 for XAUUSD).
+ *                Buy price  = mid + spread/2
+ *                Sell price = mid - spread/2
+ * commissionPerTrade: fixed USD fee deducted from balance on every trade open.
  */
 
 export const SYMBOLS_CONFIG = [
@@ -33,12 +34,22 @@ export const liveAsk: Record<string, number> = {};
  * Admin-configurable per-symbol price offset (in the same units as the price).
  * Positive = nudge displayed price up; negative = nudge down.
  * Applied inside applyPrice() in priceFeed.ts so every consumer gets it.
- * Default values here are permanent (survive restarts); admin panel can override.
  */
-export const priceOffsets: Record<string, number> = {
-  // No default offset needed — XAUUSD now fed from OANDA:XAUUSD via TradingView Scanner,
-  // the same source the chart uses. Admin panel can still set offsets if a fine-tune is needed.
-};
+export const priceOffsets: Record<string, number> = {};
+
+/**
+ * Per-symbol spread (full spread in price units).
+ * Buy execution  = liveBid + spread/2
+ * Sell execution = liveBid - spread/2
+ * Broadcast via WebSocket so the client can show split buy/sell prices.
+ */
+export const priceSpread: Record<string, number> = {};
+
+/**
+ * Global fixed commission (USD) deducted from user balance on every trade open.
+ * Stored on the tradesTable.commission field so balance.ts picks it up automatically.
+ */
+export let commissionPerTrade = 0;
 
 /** Set (or clear when offset = 0) a per-symbol price offset. */
 export function setOffset(symbol: string, offset: number): void {
@@ -47,6 +58,20 @@ export function setOffset(symbol: string, offset: number): void {
   } else {
     priceOffsets[symbol] = offset;
   }
+}
+
+/** Set (or clear when spread = 0) a per-symbol spread. */
+export function setSpread(symbol: string, spread: number): void {
+  if (spread <= 0) {
+    delete priceSpread[symbol];
+  } else {
+    priceSpread[symbol] = spread;
+  }
+}
+
+/** Set the global per-trade commission (USD). */
+export function setCommission(amount: number): void {
+  commissionPerTrade = Math.max(0, +amount);
 }
 
 // Seed from base prices so routes have a value before the first API poll
@@ -59,10 +84,16 @@ for (const s of SYMBOLS_CONFIG) {
 
 /**
  * Return the execution price for a new trade.
- * Buy and Sell both execute at the same mid-price — no spread.
+ * Buy  executes at mid + spread/2 (trader pays the ask).
+ * Sell executes at mid - spread/2 (trader receives the bid).
  */
-export function executionPrice(symbol: string, _type: "buy" | "sell"): number {
-  return liveBid[symbol] ?? BASE[symbol] ?? 1.0;
+export function executionPrice(symbol: string, type: "buy" | "sell"): number {
+  const mid  = liveBid[symbol] ?? BASE[symbol] ?? 1.0;
+  const half = (priceSpread[symbol] ?? 0) / 2;
+  const dp   = priceDp(mid);
+  return type === "buy"
+    ? +(mid + half).toFixed(dp)
+    : +(mid - half).toFixed(dp);
 }
 
 /** Return the decimal precision for a given price */

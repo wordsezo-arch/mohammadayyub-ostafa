@@ -1,8 +1,13 @@
 import { Router } from "express";
-import { db, transactionsTable } from "@workspace/db";
+import { db, transactionsTable, tradesTable } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
 import { adminMiddleware } from "../middlewares/adminMiddleware";
-import { priceOffsets, setOffset, SYMBOLS_CONFIG } from "../lib/prices";
+import {
+  priceOffsets, setOffset,
+  priceSpread,  setSpread,
+  commissionPerTrade, setCommission,
+  SYMBOLS_CONFIG,
+} from "../lib/prices";
 import { reapplyOffset } from "../lib/priceFeed";
 
 const router = Router();
@@ -105,8 +110,6 @@ router.post("/admin/transactions/:id/reject", adminMiddleware, async (req, res) 
 });
 
 // ── Price Offset API ──────────────────────────────────────────────────────────
-// Returns the current in-memory offset for every known symbol.
-// Resets to 0 on server restart — re-enter in Admin if needed.
 
 router.get("/admin/price-offsets", adminMiddleware, (_req, res) => {
   const result: Record<string, number> = {};
@@ -128,9 +131,92 @@ router.put("/admin/price-offsets/:symbol", adminMiddleware, (req, res) => {
   }
 
   setOffset(symbol, offset);
-  reapplyOffset(symbol);   // immediately push new price via WebSocket (no 10 s delay)
+  reapplyOffset(symbol);
   req.log.info({ symbol, offset }, "Admin: price offset updated");
   res.json({ symbol, offset });
+});
+
+// ── Spread API ────────────────────────────────────────────────────────────────
+// Per-symbol spread (full spread in price units).
+// Buy  = mid + spread/2 ; Sell = mid - spread/2
+// Resets to 0 on server restart.
+
+router.get("/admin/price-spreads", adminMiddleware, (_req, res) => {
+  const result: Record<string, number> = {};
+  for (const { symbol } of SYMBOLS_CONFIG) {
+    result[symbol] = priceSpread[symbol] ?? 0;
+  }
+  res.json(result);
+});
+
+router.put("/admin/price-spreads/:symbol", adminMiddleware, (req, res) => {
+  const symbol = (req.params.symbol as string).toUpperCase();
+  const known  = SYMBOLS_CONFIG.some(s => s.symbol === symbol);
+  if (!known) { res.status(400).json({ error: "Unknown symbol" }); return; }
+
+  const { spread } = req.body as { spread?: unknown };
+  if (typeof spread !== "number" || !isFinite(spread) || spread < 0) {
+    res.status(400).json({ error: "spread must be a non-negative finite number" });
+    return;
+  }
+
+  setSpread(symbol, spread);
+  req.log.info({ symbol, spread }, "Admin: price spread updated");
+  res.json({ symbol, spread });
+});
+
+// ── Commission API ────────────────────────────────────────────────────────────
+// Global fixed USD fee deducted from user balance on every trade open.
+
+router.get("/admin/commission", adminMiddleware, (_req, res) => {
+  res.json({ commissionPerTrade });
+});
+
+router.put("/admin/commission", adminMiddleware, (req, res) => {
+  const { amount } = req.body as { amount?: unknown };
+  if (typeof amount !== "number" || !isFinite(amount) || amount < 0) {
+    res.status(400).json({ error: "amount must be a non-negative finite number" });
+    return;
+  }
+
+  setCommission(amount);
+  req.log.info({ commissionPerTrade }, "Admin: commission updated");
+  res.json({ commissionPerTrade });
+});
+
+// ── Platform Profit API ───────────────────────────────────────────────────────
+// Aggregates all commissions collected from trade opens (open + closed trades).
+
+router.get("/admin/platform-profit", adminMiddleware, async (req, res) => {
+  try {
+    const allTrades = await db.select().from(tradesTable);
+
+    let totalCommissions  = 0;
+    let openCommissions   = 0;
+    let closedCommissions = 0;
+
+    for (const t of allTrades) {
+      const c = parseFloat((t.commission as string) ?? "0");
+      totalCommissions += c;
+      if (t.status === "open")   openCommissions   += c;
+      if (t.status === "closed") closedCommissions += c;
+    }
+
+    const openCount   = allTrades.filter(t => t.status === "open").length;
+    const closedCount = allTrades.filter(t => t.status === "closed").length;
+
+    res.json({
+      totalCommissions:  +totalCommissions.toFixed(2),
+      openCommissions:   +openCommissions.toFixed(2),
+      closedCommissions: +closedCommissions.toFixed(2),
+      totalTrades:       allTrades.length,
+      openTrades:        openCount,
+      closedTrades:      closedCount,
+    });
+  } catch (err) {
+    req.log.error({ err }, "Admin: error fetching platform profit");
+    res.status(500).json({ error: "Internal server error" });
+  }
 });
 
 export default router;

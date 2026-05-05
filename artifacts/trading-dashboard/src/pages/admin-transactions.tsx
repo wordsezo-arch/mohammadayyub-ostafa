@@ -7,6 +7,7 @@ import {
   Activity, ArrowLeft, CheckCircle, XCircle, Clock, AlertCircle,
   Bitcoin, CreditCard, ArrowDownCircle, ArrowUpCircle, RefreshCw,
   LogOut, ShieldAlert, ImageIcon, Eye, SlidersHorizontal, RotateCcw,
+  TrendingUp, DollarSign, Percent, BarChart3,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
@@ -26,6 +27,15 @@ interface Tx {
   screenshotUrl: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+interface PlatformProfit {
+  totalCommissions: number;
+  openCommissions: number;
+  closedCommissions: number;
+  totalTrades: number;
+  openTrades: number;
+  closedTrades: number;
 }
 
 async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
@@ -82,6 +92,12 @@ type FilterStatus = "all" | "pending" | "completed" | "cancelled";
 
 const SYMBOLS = ["XAUUSD", "XAGUSD", "BTCUSD", "ETHUSD", "EURUSD", "GBPUSD", "USDJPY", "US30"] as const;
 
+// Default spread presets per symbol (reasonable starting points)
+const DEFAULT_SPREADS: Record<string, string> = {
+  XAUUSD: "0.30", XAGUSD: "0.05", BTCUSD: "50.00", ETHUSD: "5.00",
+  EURUSD: "0.00020", GBPUSD: "0.00020", USDJPY: "0.030", US30: "5.00",
+};
+
 export default function AdminTransactions() {
   const { logout } = useAuth();
   const { toast } = useToast();
@@ -89,10 +105,18 @@ export default function AdminTransactions() {
   const [filter, setFilter] = useState<FilterStatus>("pending");
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
-  // Per-symbol offset input values (local editing state)
+  // Per-symbol offset input values
   const [offsetInputs, setOffsetInputs] = useState<Record<string, string>>(
     Object.fromEntries(SYMBOLS.map(s => [s, "0"])),
   );
+
+  // Per-symbol spread input values
+  const [spreadInputs, setSpreadInputs] = useState<Record<string, string>>(
+    Object.fromEntries(SYMBOLS.map(s => [s, DEFAULT_SPREADS[s] ?? "0"])),
+  );
+
+  // Global commission input
+  const [commissionInput, setCommissionInput] = useState("0");
 
   const { data: check, isLoading: checkLoading } = useQuery<AdminCheck>({
     queryKey: ["admin-check"],
@@ -107,7 +131,7 @@ export default function AdminTransactions() {
     refetchInterval: 10000,
   });
 
-  // Fetch current offsets from server
+  // Fetch current offsets
   const { data: serverOffsets } = useQuery<Record<string, number>>({
     queryKey: ["admin-price-offsets"],
     queryFn: () => apiFetch<Record<string, number>>("/api/admin/price-offsets"),
@@ -115,17 +139,55 @@ export default function AdminTransactions() {
     refetchInterval: 30_000,
   });
 
-  // Sync server offsets → local input state (only on first load / server change)
+  // Fetch current spreads
+  const { data: serverSpreads } = useQuery<Record<string, number>>({
+    queryKey: ["admin-price-spreads"],
+    queryFn: () => apiFetch<Record<string, number>>("/api/admin/price-spreads"),
+    enabled: check?.isAdmin === true,
+    refetchInterval: 30_000,
+  });
+
+  // Fetch commission
+  const { data: serverCommission } = useQuery<{ commissionPerTrade: number }>({
+    queryKey: ["admin-commission"],
+    queryFn: () => apiFetch<{ commissionPerTrade: number }>("/api/admin/commission"),
+    enabled: check?.isAdmin === true,
+    refetchInterval: 30_000,
+  });
+
+  // Fetch platform profit
+  const { data: platformProfit, refetch: refetchProfit } = useQuery<PlatformProfit>({
+    queryKey: ["admin-platform-profit"],
+    queryFn: () => apiFetch<PlatformProfit>("/api/admin/platform-profit"),
+    enabled: check?.isAdmin === true,
+    refetchInterval: 15_000,
+  });
+
+  // Sync server offsets → local input state
   useEffect(() => {
     if (!serverOffsets) return;
     setOffsetInputs(prev => {
       const next = { ...prev };
-      for (const sym of SYMBOLS) {
-        next[sym] = (serverOffsets[sym] ?? 0).toString();
-      }
+      for (const sym of SYMBOLS) next[sym] = (serverOffsets[sym] ?? 0).toString();
       return next;
     });
   }, [serverOffsets]);
+
+  // Sync server spreads → local input state
+  useEffect(() => {
+    if (!serverSpreads) return;
+    setSpreadInputs(prev => {
+      const next = { ...prev };
+      for (const sym of SYMBOLS) next[sym] = (serverSpreads[sym] ?? 0).toString();
+      return next;
+    });
+  }, [serverSpreads]);
+
+  // Sync server commission → local input state
+  useEffect(() => {
+    if (serverCommission == null) return;
+    setCommissionInput(serverCommission.commissionPerTrade.toString());
+  }, [serverCommission]);
 
   const setOffsetMutation = useMutation({
     mutationFn: ({ symbol, offset }: { symbol: string; offset: number }) =>
@@ -137,6 +199,34 @@ export default function AdminTransactions() {
     onSuccess: ({ symbol, offset }) => {
       toast({ title: "Offset saved", description: `${symbol}: ${offset >= 0 ? "+" : ""}${offset}` });
       qc.invalidateQueries({ queryKey: ["admin-price-offsets"] });
+    },
+    onError: (e: Error) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+  });
+
+  const setSpreadMutation = useMutation({
+    mutationFn: ({ symbol, spread }: { symbol: string; spread: number }) =>
+      apiFetch<{ symbol: string; spread: number }>(`/api/admin/price-spreads/${symbol}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ spread }),
+      }),
+    onSuccess: ({ symbol, spread }) => {
+      toast({ title: "Spread saved", description: `${symbol}: ${spread}` });
+      qc.invalidateQueries({ queryKey: ["admin-price-spreads"] });
+    },
+    onError: (e: Error) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+  });
+
+  const setCommissionMutation = useMutation({
+    mutationFn: (amount: number) =>
+      apiFetch<{ commissionPerTrade: number }>("/api/admin/commission", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount }),
+      }),
+    onSuccess: ({ commissionPerTrade }) => {
+      toast({ title: "Commission saved", description: `$${commissionPerTrade.toFixed(2)} per trade` });
+      qc.invalidateQueries({ queryKey: ["admin-commission"] });
     },
     onError: (e: Error) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
@@ -234,13 +324,38 @@ export default function AdminTransactions() {
               Deposits: approve to credit <em>amount − $1 fee</em>. Withdrawals: click <strong>Complete</strong> once sent — locked funds stay deducted. Reject to refund.
             </p>
           </div>
-          <button onClick={() => refetch()}
+          <button onClick={() => { void refetch(); void refetchProfit(); }}
             className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground border border-border rounded-md px-3 py-1.5 hover:bg-accent transition-colors">
             <RefreshCw className="h-3.5 w-3.5" />Refresh
           </button>
         </div>
 
-        {/* Stats */}
+        {/* ── Platform Profit ─────────────────────────────────────────────── */}
+        <div className="bg-card border border-border rounded-lg overflow-hidden">
+          <div className="px-4 py-3 border-b border-border flex items-center gap-2">
+            <TrendingUp className="h-4 w-4 text-emerald-400" />
+            <h2 className="font-semibold text-sm">Platform Profit</h2>
+            <span className="text-xs text-muted-foreground ml-auto">Commissions collected from trade opens</span>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 p-4">
+            {[
+              { label: "Total Commissions", value: `$${(platformProfit?.totalCommissions ?? 0).toFixed(2)}`, sub: "all trades", icon: <DollarSign className="h-4 w-4" />, cls: "text-emerald-400" },
+              { label: "From Open Trades",  value: `$${(platformProfit?.openCommissions   ?? 0).toFixed(2)}`, sub: "currently open", icon: <BarChart3 className="h-4 w-4" />, cls: "text-blue-400" },
+              { label: "From Closed Trades",value: `$${(platformProfit?.closedCommissions ?? 0).toFixed(2)}`, sub: "already closed", icon: <CheckCircle className="h-4 w-4" />, cls: "text-foreground" },
+              { label: "Total Trades",      value: platformProfit?.totalTrades  ?? "—", sub: "all time",      icon: <BarChart3 className="h-4 w-4" />, cls: "text-foreground" },
+              { label: "Open Positions",    value: platformProfit?.openTrades   ?? "—", sub: "live now",      icon: <Activity className="h-4 w-4" />,  cls: "text-yellow-400" },
+              { label: "Closed Positions",  value: platformProfit?.closedTrades ?? "—", sub: "historical",    icon: <CheckCircle className="h-4 w-4" />, cls: "text-muted-foreground" },
+            ].map(s => (
+              <div key={s.label} className="bg-muted/30 rounded-lg p-3 border border-border/50">
+                <div className={`flex items-center gap-1.5 text-xs text-muted-foreground mb-1 ${s.cls}`}>{s.icon}<span>{s.label}</span></div>
+                <p className={`text-xl font-bold font-mono ${s.cls}`}>{s.value}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">{s.sub}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Transaction Stats */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
             { label: "Total",     value: counts.all,       sub: "all time",                            cls: "text-foreground" },
@@ -267,7 +382,7 @@ export default function AdminTransactions() {
           ))}
         </div>
 
-        {/* Table */}
+        {/* Transactions Table */}
         <div className="bg-card border border-border rounded-lg overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
@@ -300,7 +415,6 @@ export default function AdminTransactions() {
                     const isPending = tx.status === "pending";
                     const isWorking = approveMutation.isPending || rejectMutation.isPending;
                     const fee = tx.fee ?? 1;
-                    // Net: deposit → user gets amount − fee; withdrawal → total taken = amount + fee
                     const netLabel = tx.type === "deposit"
                       ? `+$${(tx.amount - fee).toFixed(2)}`
                       : `−$${(tx.amount + fee).toFixed(2)}`;
@@ -322,8 +436,6 @@ export default function AdminTransactions() {
                         <td className="px-3 py-3 text-xs text-muted-foreground font-mono max-w-[140px] truncate" title={tx.address ?? tx.note ?? undefined}>
                           {tx.address ?? (tx.cardLast4 ? `···· ${tx.cardLast4}` : tx.note ?? "—")}
                         </td>
-
-                        {/* Screenshot */}
                         <td className="px-3 py-3">
                           {tx.screenshotUrl ? (
                             <button onClick={() => setLightboxUrl(tx.screenshotUrl!)} className="group flex items-center gap-1" title="View screenshot">
@@ -334,13 +446,10 @@ export default function AdminTransactions() {
                             <span className="text-xs text-muted-foreground italic">—</span>
                           )}
                         </td>
-
                         <td className="px-3 py-3 font-mono text-xs text-right text-foreground">${tx.amount.toFixed(2)}</td>
                         <td className="px-3 py-3 font-mono text-xs text-right text-muted-foreground">−${fee.toFixed(2)}</td>
                         <td className={`px-3 py-3 font-mono font-bold text-xs text-right ${netCls}`}>{netLabel}</td>
                         <td className="px-3 py-3"><StatusBadge status={tx.status} /></td>
-
-                        {/* Actions */}
                         <td className="px-3 py-3">
                           <div className="flex items-center justify-center gap-1.5">
                             {isPending ? (
@@ -377,6 +486,177 @@ export default function AdminTransactions() {
             </div>
           )}
         </div>
+
+        {/* ── Commission Panel ──────────────────────────────────────────────── */}
+        <div className="bg-card border border-border rounded-lg overflow-hidden">
+          <div className="px-4 py-3 border-b border-border flex items-center gap-2">
+            <DollarSign className="h-4 w-4 text-primary" />
+            <h2 className="font-semibold text-sm">Commission per Trade</h2>
+            <p className="text-xs text-muted-foreground ml-auto">
+              Fixed USD fee deducted from user balance on every trade open.
+              <span className="ml-1 text-yellow-400 font-medium">⚠ Resets on server restart.</span>
+            </p>
+          </div>
+          <div className="p-4 flex items-end gap-4 flex-wrap">
+            <div className="space-y-1.5">
+              <label className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Commission Amount (USD)</label>
+              <div className="flex items-center gap-2">
+                <span className="text-muted-foreground text-sm font-mono">$</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.50"
+                  value={commissionInput}
+                  onChange={e => setCommissionInput(e.target.value)}
+                  className="w-32 bg-background border border-border rounded-md px-3 py-1.5 text-sm font-mono focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+              </div>
+              <div className="flex gap-1 mt-1">
+                {[0, 1, 2, 5, 10].map(v => (
+                  <button key={v} onClick={() => setCommissionInput(v.toString())}
+                    className="px-2 py-0.5 text-xs rounded border border-border hover:border-primary hover:text-primary transition-colors text-muted-foreground">
+                    ${v}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 pb-0.5">
+              <button
+                onClick={() => {
+                  const v = parseFloat(commissionInput);
+                  if (!isNaN(v) && v >= 0) setCommissionMutation.mutate(v);
+                }}
+                disabled={setCommissionMutation.isPending}
+                className="flex items-center gap-1.5 px-4 py-1.5 rounded-md bg-primary/10 text-primary border border-primary/30 text-sm font-semibold hover:bg-primary hover:text-primary-foreground disabled:opacity-40 transition-colors"
+              >
+                <CheckCircle className="h-3.5 w-3.5" />Apply
+              </button>
+              <div className="text-xs text-muted-foreground">
+                Current: <span className="font-mono font-semibold text-foreground">
+                  ${serverCommission?.commissionPerTrade.toFixed(2) ?? "0.00"}
+                </span> / trade
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* ── Spread Panel ──────────────────────────────────────────────────── */}
+        <div className="bg-card border border-border rounded-lg overflow-hidden">
+          <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Percent className="h-4 w-4 text-primary" />
+              <h2 className="font-semibold text-sm">Spread (Buy/Sell Split)</h2>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Full spread in price units. Buy = mid + spread/2 · Sell = mid − spread/2.
+              <span className="ml-1 text-yellow-400 font-medium">⚠ Resets on server restart.</span>
+            </p>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-xs text-muted-foreground bg-muted/50 border-b border-border">
+                <tr>
+                  <th className="px-4 py-2.5 text-left font-medium">Symbol</th>
+                  <th className="px-4 py-2.5 text-left font-medium">Current Spread</th>
+                  <th className="px-4 py-2.5 text-left font-medium">Buy offset</th>
+                  <th className="px-4 py-2.5 text-left font-medium">Sell offset</th>
+                  <th className="px-4 py-2.5 text-left font-medium">Set Spread</th>
+                  <th className="px-4 py-2.5 text-left font-medium">Presets</th>
+                  <th className="px-4 py-2.5 text-left font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {SYMBOLS.map((sym) => {
+                  const current   = serverSpreads?.[sym] ?? 0;
+                  const inputVal  = spreadInputs[sym] ?? "0";
+                  const half      = current / 2;
+                  const dp        = sym === "EURUSD" || sym === "GBPUSD" || sym === "USDJPY" ? 5 : 2;
+                  const isSaving  = setSpreadMutation.isPending;
+
+                  const presets = sym === "XAUUSD" ? [0.10, 0.30, 0.50, 1.00]
+                    : sym === "XAGUSD"              ? [0.02, 0.05, 0.10]
+                    : sym === "BTCUSD"              ? [10,   50,   100]
+                    : sym === "ETHUSD"              ? [1,    5,    10]
+                    : sym === "US30"                ? [1,    5,    10]
+                    : sym === "USDJPY"              ? [0.01, 0.02, 0.05]
+                    : [0.00010, 0.00020, 0.00050];   // EURUSD / GBPUSD
+
+                  return (
+                    <tr key={sym} className="hover:bg-muted/20 transition-colors">
+                      <td className="px-4 py-3 font-mono font-bold text-foreground">{sym}</td>
+                      <td className="px-4 py-3">
+                        <span className={`font-mono text-sm font-semibold ${current === 0 ? "text-muted-foreground" : "text-primary"}`}>
+                          {current.toFixed(dp)}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-emerald-400">
+                        +{half.toFixed(dp)}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-red-400">
+                        −{half.toFixed(dp)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <input
+                          type="number"
+                          min="0"
+                          step={presets[0]}
+                          value={inputVal}
+                          onChange={e => setSpreadInputs(p => ({ ...p, [sym]: e.target.value }))}
+                          className="w-28 bg-background border border-border rounded-md px-2 py-1 text-sm font-mono focus:outline-none focus:ring-1 focus:ring-primary"
+                        />
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {presets.map((p) => (
+                            <button
+                              key={p}
+                              onClick={() => setSpreadInputs(prev => ({ ...prev, [sym]: p.toString() }))}
+                              className="px-1.5 py-0.5 text-xs font-mono rounded border border-border hover:bg-accent hover:border-primary transition-colors text-muted-foreground hover:text-foreground"
+                            >
+                              {p}
+                            </button>
+                          ))}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() => {
+                              const v = parseFloat(inputVal);
+                              if (!isNaN(v) && v >= 0) setSpreadMutation.mutate({ symbol: sym, spread: v });
+                            }}
+                            disabled={isSaving}
+                            className="flex items-center gap-1 px-3 py-1 rounded-md bg-primary/10 text-primary border border-primary/30 text-xs font-semibold hover:bg-primary hover:text-primary-foreground disabled:opacity-40 transition-colors"
+                          >
+                            <CheckCircle className="h-3 w-3" />Apply
+                          </button>
+                          <button
+                            onClick={() => {
+                              setSpreadInputs(p => ({ ...p, [sym]: "0" }));
+                              setSpreadMutation.mutate({ symbol: sym, spread: 0 });
+                            }}
+                            disabled={isSaving || current === 0}
+                            title="Remove spread"
+                            className="flex items-center gap-1 px-2 py-1 rounded-md bg-muted border border-border text-xs text-muted-foreground hover:text-foreground disabled:opacity-30 transition-colors"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="px-4 py-3 border-t border-border bg-muted/20 text-xs text-muted-foreground">
+            <strong>How it works:</strong> The full spread is split in half. Traders buying pay mid + half (Ask), traders selling receive mid − half (Bid).
+            The difference is the platform's spread revenue, embedded in execution prices.
+          </div>
+        </div>
+
         {/* ── Price Offset Panel ─────────────────────────────────────────── */}
         <div className="bg-card border border-border rounded-lg overflow-hidden">
           <div className="px-4 py-3 border-b border-border flex items-center justify-between">
@@ -385,7 +665,7 @@ export default function AdminTransactions() {
               <h2 className="font-semibold text-sm">Price Offset</h2>
             </div>
             <p className="text-xs text-muted-foreground">
-              Nudge the live bid/ask price shown on buttons by a fixed amount to match the chart.
+              Nudge the live mid-price by a fixed amount to match the chart.
               <span className="ml-1 text-yellow-400 font-medium">⚠ Resets on server restart.</span>
             </p>
           </div>
@@ -404,15 +684,15 @@ export default function AdminTransactions() {
               </thead>
               <tbody className="divide-y divide-border">
                 {SYMBOLS.map((sym) => {
-                  const step    = sym === "EURUSD" || sym === "GBPUSD" || sym === "USDJPY" ? 0.0001 : 0.01;
-                  const current = serverOffsets?.[sym] ?? 0;
+                  const step     = sym === "EURUSD" || sym === "GBPUSD" || sym === "USDJPY" ? 0.0001 : 0.01;
+                  const current  = serverOffsets?.[sym] ?? 0;
                   const inputVal = offsetInputs[sym] ?? "0";
-                  const chart = sym === "XAUUSD" ? "OANDA:XAUUSD"
-                              : sym === "XAGUSD" ? "TVC:SILVER"
-                              : sym === "BTCUSD" ? "BINANCE:BTCUSDT"
-                              : sym === "ETHUSD" ? "BINANCE:ETHUSDT"
-                              : sym === "US30"   ? "CBOT:YM1!"
-                              : `OANDA:${sym}`;
+                  const chart    = sym === "XAUUSD" ? "OANDA:XAUUSD"
+                                 : sym === "XAGUSD" ? "TVC:SILVER"
+                                 : sym === "BTCUSD" ? "BINANCE:BTCUSDT"
+                                 : sym === "ETHUSD" ? "BINANCE:ETHUSDT"
+                                 : sym === "US30"   ? "CBOT:YM1!"
+                                 : `OANDA:${sym}`;
                   const isSaving = setOffsetMutation.isPending;
                   const nudge = (delta: number) => {
                     const next = +((parseFloat(inputVal) || 0) + delta).toFixed(5);
@@ -484,8 +764,8 @@ export default function AdminTransactions() {
           </div>
 
           <div className="px-4 py-3 border-t border-border bg-muted/20 text-xs text-muted-foreground">
-            <strong>How to use:</strong> Open the terminal, note the gap between the chart price and the Sell button price.
-            Enter that difference as the offset for that symbol (e.g. chart shows 4,535 and button shows 4,532 → offset = <code className="font-mono">+3</code>).
+            <strong>How to use:</strong> Open the terminal, note the gap between the chart price and the button price.
+            Enter that difference as the offset (e.g. chart shows 4,535 and button shows 4,532 → offset = <code className="font-mono">+3</code>).
             Click <strong>Apply</strong>. The button price updates instantly without a restart.
           </div>
         </div>
