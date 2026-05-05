@@ -329,6 +329,12 @@ export function TradingViewChart({
         withdateranges:      true,
         save_image:          false,
         show_popup_button:   false,
+        disabled_features: [
+          "show_bid_ask_labels",     // hides the blue ask / red bid price boxes on right axis
+          "show_last_bid_ask",       // hides bid/ask last-price markers
+          "show_spread_operator",    // hides spread display
+        ],
+        enabled_features: [],
         studies: [
           "RSI@tv-basicstudies",
           "MASimple@tv-basicstudies",
