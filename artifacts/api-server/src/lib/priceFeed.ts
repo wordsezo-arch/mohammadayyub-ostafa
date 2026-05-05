@@ -138,8 +138,8 @@ function connectTradingViewWS(): void {
   });
 
   ws.on("close", () => {
-    logger.warn("TradingView WebSocket closed — reconnecting in 3 s");
-    setTimeout(connectTradingViewWS, 3_000);
+    logger.warn("TradingView WebSocket closed — reconnecting in 1 s");
+    setTimeout(connectTradingViewWS, 1_000);
   });
 
   ws.on("error", (err) => {

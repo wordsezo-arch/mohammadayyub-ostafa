@@ -83,22 +83,23 @@ wss.on("connection", (ws) => {
   ws.on("error", (err) => logger.error({ err }, "WebSocket error"));
 });
 
-// ── Push-on-change: broadcast immediately when any price updates ──────────────
-// setImmediate batches rapid Binance ticks that fire within the same event-loop
-// turn into a single broadcast, preventing message floods on the client.
-let broadcastPending = false;
+// ── Push-on-change: broadcast the instant a price tick arrives ───────────────
+// We keep a 16 ms throttle (one animation frame) so a burst of Binance ticks
+// in the same millisecond is collapsed into one message, but we never delay
+// longer than that — crucial for 0-gap sync with the TradingView chart widget.
+let _pendingBroadcast: ReturnType<typeof setTimeout> | null = null;
+const BROADCAST_THROTTLE_MS = 16;  // ≈ 1 animation frame
+
 onPriceUpdated(() => {
-  if (broadcastPending) return;
-  broadcastPending = true;
-  setImmediate(() => {
-    broadcastPending = false;
+  if (_pendingBroadcast !== null) return;          // already scheduled
+  _pendingBroadcast = setTimeout(() => {
+    _pendingBroadcast = null;
     broadcast();
-  });
+  }, BROADCAST_THROTTLE_MS);
 });
 
-// Heartbeat broadcast every 500 ms — catches any missed push events and keeps
-// the connection alive.  Reduced from 1000 ms for faster catch-up on reconnect.
-setInterval(broadcast, 500);
+// Heartbeat: guarantees a broadcast even if the throttle window is missed.
+setInterval(broadcast, 100);
 
 server.listen(port, (err?: Error) => {
   if (err) { logger.error({ err }, "Error listening on port"); process.exit(1); }

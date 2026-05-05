@@ -1,30 +1,19 @@
 /**
  * TradingView Advanced Chart embed.
  *
- * Uses the free TradingView widget (tv.js).  Position lines (entry, SL, TP)
- * are drawn via the widget's chart API once it is fully ready.
+ * Price sync strategy (zero-gap):
+ * ─────────────────────────────────────────────────────────────────────────────
+ * The free TradingView widget (tv.js) communicates with its iframe via
+ * window.postMessage. Every price tick the iframe receives from TradingView's
+ * own WebSocket is forwarded to the parent page in the TradingView wire
+ * protocol format (~m~N~m~{JSON}) and occasionally as plain JSON objects.
  *
- * Price source: the backend (api-server) now connects to the same
- * TradingView WebSocket (wss://data.tradingview.com/...) that the chart
- * iframe uses internally, so button prices and chart prices come from the
- * identical data stream with no polling lag.
+ * We install a window "message" listener that parses BOTH formats and fires
+ * the `onPriceTick` callback with (ourSymbol, rawPrice) the instant the
+ * widget renders the new price — same moment the chart updates, zero gap.
  *
- * Reliability notes
- * -----------------
- * The widget constructor (`new TradingView.widget(...)`) returns before its
- * methods are bound — `onChartReady` is attached asynchronously via a
- * postMessage round-trip with the embedded iframe.  We therefore poll in two
- * phases:
- *
- *   Phase 1 – wait for `onChartReady` to appear on `w` (up to ~5 s, 100 ms
- *             intervals).  As soon as it's a function, register the callback
- *             and stop polling.
- *
- *   Phase 2 – if `onChartReady` never appears, fall back to probing
- *             `activeChart().createShape` (up to an additional ~15 s).
- *
- * The `cancelled` flag prevents any timer from touching state after the
- * effect is cleaned up (symbol change / unmount).
+ * If the widget changes its internal message format, the server WebSocket
+ * path (trading-context.tsx) continues to provide prices as a fallback.
  */
 import { useEffect, useRef } from "react";
 
@@ -38,13 +27,8 @@ export interface PositionLine {
   lineWidth?: number;
 }
 
-// ── Symbol mapping ────────────────────────────────────────────────────────────
+// ── Symbol mappings ───────────────────────────────────────────────────────────
 
-/**
- * Internal symbol → TradingView symbol.
- * Matches the TV WebSocket symbols used in api-server/src/lib/priceFeed.ts
- * so the chart and backend buttons read from the identical data stream.
- */
 const TV_SYMBOLS: Record<string, string> = {
   XAUUSD: "OANDA:XAUUSD",
   BTCUSD: "BINANCE:BTCUSDT",
@@ -55,6 +39,11 @@ const TV_SYMBOLS: Record<string, string> = {
   USDJPY: "OANDA:USDJPY",
   XAGUSD: "TVC:SILVER",
 };
+
+/** Reverse map: TradingView symbol → our internal symbol */
+const TV_SYMBOLS_REVERSE: Record<string, string> = Object.fromEntries(
+  Object.entries(TV_SYMBOLS).map(([k, v]) => [v, k]),
+);
 
 // ── Script loader (singleton) ─────────────────────────────────────────────────
 
@@ -73,6 +62,23 @@ function whenTvReady(cb: () => void) {
   s.onload  = () => { scriptStatus = "loaded"; pendingCallbacks.splice(0).forEach(fn => fn()); };
   s.onerror = () => { scriptStatus = "error";  pendingCallbacks.splice(0); };
   document.head.appendChild(s);
+}
+
+// ── TradingView wire-protocol parser ──────────────────────────────────────────
+// The widget iframe forwards packets in the format: ~m~{len}~m~{json}
+
+function parseTvWirePackets(text: string): string[] {
+  const out: string[] = [];
+  let i = 0;
+  while (i < text.length) {
+    const header = text.substring(i).match(/^~m~(\d+)~m~/);
+    if (!header) break;
+    const skip = header[0].length;
+    const len  = parseInt(header[1], 10);
+    out.push(text.substring(i + skip, i + skip + len));
+    i += skip + len;
+  }
+  return out;
 }
 
 // ── Chart API helpers ─────────────────────────────────────────────────────────
@@ -133,12 +139,17 @@ interface TradingViewChartProps {
   symbol:         string;
   interval?:      string;
   positionLines?: PositionLine[];
+  /** Called with (ourSymbol, rawPrice) on every real-time tick intercepted
+   *  from the widget's postMessage stream. Fires at the same time the chart
+   *  visually updates — use this price for the Buy/Sell buttons for zero gap. */
+  onPriceTick?:   (symbol: string, price: number) => void;
 }
 
 export function TradingViewChart({
   symbol,
   interval      = "15",
   positionLines = [],
+  onPriceTick,
 }: TradingViewChartProps) {
 
   const wrapperRef     = useRef<HTMLDivElement>(null);
@@ -147,6 +158,88 @@ export function TradingViewChart({
   const lineEntityIds  = useRef<string[]>([]);
   const latestLinesRef = useRef<PositionLine[]>(positionLines);
   const prevLinesKey   = useRef<string>("");
+  const onTickRef      = useRef(onPriceTick);
+  onTickRef.current    = onPriceTick;   // always latest without re-running effects
+
+  // ── Effect: postMessage listener — intercepts TradingView widget price ticks ─
+  // The TradingView widget iframe forwards its internal WebSocket packets to the
+  // parent page via postMessage. We parse the TradingView wire protocol
+  // (~m~N~m~JSON) and several JSON envelope formats to extract `lp` (last price).
+  useEffect(() => {
+    const handleMessage = (evt: MessageEvent) => {
+      try {
+        const raw = evt.data;
+
+        // ── Path A: wire protocol string ~m~N~m~{JSON} ────────────────────────
+        if (typeof raw === "string" && raw.includes("~m~")) {
+          for (const packet of parseTvWirePackets(raw)) {
+            if (!packet.startsWith("{")) continue;
+            try {
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              const msg = JSON.parse(packet) as any;
+              // qsd = Quote Set Data (live tick)
+              if (msg.m === "qsd" && Array.isArray(msg.p) && msg.p.length >= 2) {
+                const info  = msg.p[1];
+                const lp    = info?.v?.lp;
+                const tvSym = info?.n as string | undefined;
+                if (typeof lp === "number" && lp > 0 && tvSym) {
+                  const ourSym = TV_SYMBOLS_REVERSE[tvSym];
+                  if (ourSym) onTickRef.current?.(ourSym, lp);
+                }
+              }
+            } catch { /* skip malformed packet */ }
+          }
+          return;
+        }
+
+        // ── Path B: plain JSON object ─────────────────────────────────────────
+        if (raw && typeof raw === "object") {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const msg = raw as any;
+
+          // {name:"quoteUpdate", data:{n:"OANDA:XAUUSD", lp:4535.27}} or
+          // {name:"quoteUpdate", data:{n:"...", v:{lp:4535.27}}}
+          if (msg.name === "quoteUpdate" || msg.name === "quote_update") {
+            const data  = msg.data ?? msg;
+            const lp    = data?.lp ?? data?.v?.lp ?? data?.price;
+            const tvSym = data?.n  ?? data?.symbol;
+            if (typeof lp === "number" && lp > 0 && tvSym) {
+              const ourSym = TV_SYMBOLS_REVERSE[tvSym as string];
+              if (ourSym) onTickRef.current?.(ourSym, lp);
+            }
+          }
+
+          // {m:"qsd", p:[session, {n:"...", v:{lp:...}}]}
+          if (msg.m === "qsd" && Array.isArray(msg.p) && msg.p.length >= 2) {
+            const info  = msg.p[1];
+            const lp    = info?.v?.lp;
+            const tvSym = info?.n as string | undefined;
+            if (typeof lp === "number" && lp > 0 && tvSym) {
+              const ourSym = TV_SYMBOLS_REVERSE[tvSym];
+              if (ourSym) onTickRef.current?.(ourSym, lp);
+            }
+          }
+        }
+
+        // ── Path C: JSON-encoded string ───────────────────────────────────────
+        if (typeof raw === "string" && raw.startsWith("{")) {
+          try {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const msg = JSON.parse(raw) as any;
+            const lp  = msg?.lp ?? msg?.price ?? msg?.data?.lp ?? msg?.v?.lp;
+            const tvSym = msg?.n ?? msg?.symbol ?? msg?.data?.n ?? msg?.data?.symbol;
+            if (typeof lp === "number" && lp > 0 && tvSym) {
+              const ourSym = TV_SYMBOLS_REVERSE[tvSym as string];
+              if (ourSym) onTickRef.current?.(ourSym, lp);
+            }
+          } catch { /* ignore */ }
+        }
+      } catch { /* ignore any top-level parse failure */ }
+    };
+
+    window.addEventListener("message", handleMessage);
+    return () => window.removeEventListener("message", handleMessage);
+  }, []);   // runs once per mount — onTickRef always holds latest callback
 
   // ── Effect 1: create / recreate the widget on symbol or interval change ──────
   useEffect(() => {

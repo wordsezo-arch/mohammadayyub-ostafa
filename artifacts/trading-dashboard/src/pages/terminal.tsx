@@ -114,17 +114,43 @@ export default function Terminal() {
 
   const livePrice = prices[activeSymbol] ?? null;
 
+  // ── Chart-direct price ────────────────────────────────────────────────────
+  // Received via TradingViewChart's onPriceTick — intercepted from the widget's
+  // postMessage stream at the exact moment the chart renders a new tick.
+  // This is the PRIMARY price source for Buy/Sell buttons (zero gap).
+  // Falls back to the server WebSocket price when the widget hasn't ticked yet.
+  const chartDirectPriceRef  = useRef<number | null>(null);
+  const [chartDirectPrice, setChartDirectPrice] = useState<number | null>(null);
+  const activeSymbolRef = useRef(activeSymbol);
+  activeSymbolRef.current = activeSymbol;
+
+  const handlePriceTick = useRef((sym: string, price: number) => {
+    if (sym !== activeSymbolRef.current) return;
+    chartDirectPriceRef.current = price;
+    setChartDirectPrice(price);
+  });
+
+  // Clear chart-direct price on symbol change so we don't show the old
+  // symbol's price while waiting for the widget's first tick on the new one.
+  useEffect(() => {
+    chartDirectPriceRef.current = null;
+    setChartDirectPrice(null);
+  }, [activeSymbol]);
+
   // ── Displayed prices ──────────────────────────────────────────────────────
-  // Backend connects to wss://data.tradingview.com — same feed as the chart.
+  // Priority: chart-direct tick > server WebSocket raw price.
   // Admin offset nudges the mid-price; admin spread splits it into buy/sell.
   const currentOffset = offsets[activeSymbol] ?? 0;
   const spreadFull    = livePrice?.spread ?? 0;
   const spreadHalf    = spreadFull / 2;
 
-  // Mid-price (what the chart shows)
-  const rawMid = livePrice != null
-    ? +((livePrice.raw ?? livePrice.bid) + currentOffset).toFixed(
-        livePrice.raw != null ? dp(livePrice.raw) : dp(livePrice.bid))
+  // Raw base price: chart widget tick (same instant the chart renders) or
+  // server WebSocket price as fallback.
+  const basePrice = chartDirectPrice ?? livePrice?.raw ?? livePrice?.bid ?? null;
+
+  // Mid-price with admin offset applied
+  const rawMid = basePrice != null
+    ? +(basePrice + currentOffset).toFixed(dp(basePrice))
     : null;
 
   // Buy  = mid + half-spread (trader pays the ask)
@@ -136,10 +162,9 @@ export default function Terminal() {
   // Keep rawBid as the mid-price alias used by SL/TP helpers and R/R calc
   const rawBid = rawMid;
 
-  // Smooth animated prices for buttons / header
-  const animatedMid  = useAnimatedNumber(rawMid,      pricePrecision);
-  const animatedBuy  = useAnimatedNumber(rawBuyPrice,  pricePrecision);
-  const animatedSell = useAnimatedNumber(rawSellPrice, pricePrecision);
+  // Smooth animation for the header mid-price only (cosmetic — not buttons).
+  // Buy/Sell buttons snap instantly to the latest tick for zero visual gap.
+  const animatedMid = useAnimatedNumber(rawMid, pricePrecision);
 
   // Flash animation on price tick
   const prevBidRef = useRef<number | null>(null);
@@ -418,6 +443,7 @@ export default function Terminal() {
               <TradingViewChart
                 symbol={activeSymbol}
                 positionLines={positionLines}
+                onPriceTick={handlePriceTick.current}
               />
             </div>
           </div>
@@ -441,7 +467,7 @@ export default function Terminal() {
                     >
                       <span className="text-xs text-muted-foreground group-hover:text-destructive-foreground uppercase mb-1 tracking-wide font-semibold transition-colors">Sell</span>
                       <span className={`text-base font-mono font-bold text-destructive group-hover:text-destructive-foreground transition-colors ${flash === "down" ? "opacity-50" : ""}`}>
-                        {fmt(animatedSell ?? rawSellPrice ?? livePrice.bid)}
+                        {fmt(rawSellPrice ?? livePrice.bid)}
                       </span>
                     </button>
                     <button
@@ -451,7 +477,7 @@ export default function Terminal() {
                     >
                       <span className="text-xs text-muted-foreground group-hover:text-success-foreground uppercase mb-1 tracking-wide font-semibold transition-colors">Buy</span>
                       <span className={`text-base font-mono font-bold text-success group-hover:text-success-foreground transition-colors ${flash === "up" ? "opacity-50" : ""}`}>
-                        {fmt(animatedBuy ?? rawBuyPrice ?? livePrice.bid)}
+                        {fmt(rawBuyPrice ?? livePrice.bid)}
                       </span>
                     </button>
                   </div>
