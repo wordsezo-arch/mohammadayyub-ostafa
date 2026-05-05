@@ -56,8 +56,10 @@ app.post(
 );
 
 // ── Regular middleware (applied after webhook route) ──────────────────────────
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+// Limit raised to 15 MB to accommodate base64-encoded payment screenshots
+// (HEIC from iPhone can be 3–8 MB; base64 adds ~33% overhead).
+app.use(express.json({ limit: "15mb" }));
+app.use(express.urlencoded({ extended: true, limit: "15mb" }));
 app.use(authMiddleware);
 
 app.use("/api", router);

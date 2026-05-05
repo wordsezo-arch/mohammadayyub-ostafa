@@ -59,7 +59,10 @@ router.post("/transactions/deposit", async (req, res) => {
 
   const screenshotUrl: string | null = (() => {
     if (!rawScreenshot || typeof rawScreenshot !== "string") return null;
-    if (!rawScreenshot.startsWith("data:image/")) return null;
+    // Accept any data: URL — covers HEIC/HEIF (may arrive as data:image/heic,
+    // data:application/octet-stream, or even data:;base64 on some iOS versions)
+    // as well as standard JPG / PNG / WEBP.
+    if (!rawScreenshot.startsWith("data:")) return null;
     if (Buffer.byteLength(rawScreenshot, "utf8") > MAX_SCREENSHOT_BYTES) return null;
     return rawScreenshot;
   })();
