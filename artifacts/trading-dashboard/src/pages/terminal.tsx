@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect } from "react";
+import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import {
   useGetTrades, getGetTradesQueryKey,
   useOpenTrade, useCloseTrade,
@@ -109,19 +109,32 @@ export default function Terminal() {
   const [sl,   setSl]   = useState("");
   const [tp,   setTp]   = useState("");
 
+  // ── Chart-sourced price (single source of truth) ──────────────────────────
+  // The TradingView widget fires real-time quote stream postMessages ("qsd")
+  // every time its price ticks.  We capture those in tradingview-chart.tsx and
+  // forward them here.  When available, this price is used for buttons/header
+  // instead of the WebSocket backend — eliminating any polling lag.
+  const [chartPrice, setChartPrice] = useState<number | null>(null);
+
+  const handleChartPrice = useCallback((price: number, sym: string) => {
+    // Only accept updates for the currently active symbol
+    if (sym === activeSymbol) setChartPrice(price);
+  }, [activeSymbol]);
+
   const queryClient = useQueryClient();
   const { toast }   = useToast();
 
   const livePrice = prices[activeSymbol] ?? null;
 
   // ── Offset-adjusted displayed price ──────────────────────────────────────
-  // Use raw (pre-offset) price from WebSocket + current admin offset so the
-  // buttons reflect offset changes immediately without waiting for the next
-  // Yahoo Finance poll. Falls back to bid if raw is not yet available.
+  // Priority: chart postMessage price (real-time) → WebSocket backend (2 s poll)
+  // Admin offset still applied on top of whichever source is active.
   const currentOffset  = offsets[activeSymbol] ?? 0;
-  const rawBid         = livePrice != null
-    ? +((livePrice.raw ?? livePrice.bid) + currentOffset).toFixed(livePrice.raw != null ? dp(livePrice.raw) : dp(livePrice.bid))
-    : null;
+  const rawBid         = chartPrice != null
+    ? +(chartPrice + currentOffset).toFixed(dp(chartPrice))
+    : livePrice != null
+      ? +((livePrice.raw ?? livePrice.bid) + currentOffset).toFixed(livePrice.raw != null ? dp(livePrice.raw) : dp(livePrice.bid))
+      : null;
 
   // Smooth animated price for buttons / header — counts to each new value
   // over 300 ms so the display moves continuously rather than jumping.
@@ -143,10 +156,11 @@ export default function Terminal() {
     return undefined;
   }, [rawBid]);
 
-  // Reset SL/TP on symbol change
+  // Reset SL/TP and chart-captured price on symbol change
   useEffect(() => {
     setSl("");
     setTp("");
+    setChartPrice(null);
     prevBidRef.current = null;
     setFlash(null);
   }, [activeSymbol]);
@@ -402,7 +416,11 @@ export default function Terminal() {
 
             {/* TradingView Advanced Chart — OANDA:XAUUSD for gold */}
             <div className="flex-1 relative min-h-[400px]">
-              <TradingViewChart symbol={activeSymbol} positionLines={positionLines} />
+              <TradingViewChart
+                symbol={activeSymbol}
+                positionLines={positionLines}
+                onPriceUpdate={handleChartPrice}
+              />
             </div>
           </div>
 

@@ -180,8 +180,8 @@ export function startLivePriceFeed(): void {
   void fetchTradingViewScanner();
   pollYahooStaggered();
 
-  // TradingView Scanner: every 5 s — fast enough for live button updates
-  setInterval(() => void fetchTradingViewScanner(), 5_000);
+  // TradingView Scanner: every 2 s — tight fallback when postMessage delivers no tick
+  setInterval(() => void fetchTradingViewScanner(), 2_000);
 
   // Yahoo Finance: every 10 s for forex
   setInterval(() => pollYahooStaggered(), 10_000);
