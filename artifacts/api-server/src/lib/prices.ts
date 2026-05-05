@@ -11,14 +11,14 @@
  */
 
 export const SYMBOLS_CONFIG = [
-  { symbol: "XAUUSD", name: "Gold / USD",      base: 3320.50  },
-  { symbol: "BTCUSD", name: "Bitcoin / USD",   base: 62450.00 },
-  { symbol: "EURUSD", name: "Euro / USD",      base: 1.0852   },
-  { symbol: "GBPUSD", name: "Pound / USD",     base: 1.2734   },
-  { symbol: "ETHUSD", name: "Ethereum / USD",  base: 3200.00  },
-  { symbol: "US30",   name: "Dow Jones",       base: 39500.00 },
-  { symbol: "USDJPY", name: "USD / Yen",       base: 154.22   },
-  { symbol: "XAGUSD", name: "Silver / USD",    base: 32.85    },
+  { symbol: "XAUUSD", name: "Gold / USD",      base: 4527.60  },
+  { symbol: "BTCUSD", name: "Bitcoin / USD",   base: 79900.00 },
+  { symbol: "EURUSD", name: "Euro / USD",      base: 1.16930  },
+  { symbol: "GBPUSD", name: "Pound / USD",     base: 1.35280  },
+  { symbol: "ETHUSD", name: "Ethereum / USD",  base: 2349.00  },
+  { symbol: "US30",   name: "Dow Jones",       base: 49099.00 },
+  { symbol: "USDJPY", name: "USD / Yen",       base: 157.24   },
+  { symbol: "XAGUSD", name: "Silver / USD",    base: 73.20    },
 ] as const;
 
 export type SymbolKey = (typeof SYMBOLS_CONFIG)[number]["symbol"];
