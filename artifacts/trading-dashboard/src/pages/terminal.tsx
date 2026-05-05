@@ -693,6 +693,7 @@ export default function Terminal() {
               <TradingViewChart
                 symbol={activeSymbol}
                 positionLines={positionLines}
+                livePrice={rawBid ?? undefined}
                 onPriceTick={handlePriceTick.current}
               />
             </div>
