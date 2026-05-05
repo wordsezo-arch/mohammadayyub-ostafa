@@ -210,9 +210,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </button>
         </header>
 
-        <main className="flex-1 overflow-auto bg-background">{children}</main>
-
-        <Footer />
+        <main className="flex-1 overflow-auto bg-background">
+          {children}
+          <Footer />
+        </main>
       </div>
 
       {/* Bottom Nav (Mobile) */}
