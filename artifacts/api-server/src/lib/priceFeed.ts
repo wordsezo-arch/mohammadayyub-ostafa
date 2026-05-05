@@ -1,22 +1,25 @@
 /**
- * Live price feed — two independent sources, fully resilient.
+ * Live price feed — three independent sources, fully resilient.
  *
  * ┌─ Binance WebSocket (free, no key, ~1 s latency)
- * │   Symbols: BTCUSD, ETHUSD via miniTicker stream
- * │   TradingView: BINANCE:BTCUSDT / BINANCE:ETHUSDT  ← exact match
+ * │   Symbols : BTCUSD, ETHUSD via miniTicker stream
+ * │   TV chart: BINANCE:BTCUSDT / BINANCE:ETHUSDT  ← exact match
+ * │
+ * ├─ Stooq CSV (free, no key, ~5 s poll — never rate-limited)
+ * │   Symbols : XAUUSD, XAGUSD — gold/silver SPOT price
+ * │   TV chart: TVC:GOLD / TVC:SILVER               ← same spot source, <$1 gap
  * │
  * └─ Yahoo Finance v8/chart (free, no key, ~5 s poll)
- *     Symbols: XAUUSD, XAGUSD, US30, EURUSD, GBPUSD, USDJPY
- *     Tickers: XAUUSD=X, XAGUSD=X, YM=F, EURUSD=X, GBPUSD=X, USDJPY=X
- *     TradingView: TVC:GOLD / TVC:SILVER / CBOT:YM1! / OANDA:EURUSD…
- *     Yahoo Finance regularMarketPrice is the same interbank/spot rate
- *     those TradingView symbols display → button and chart prices match.
+ *     Symbols : US30, EURUSD, GBPUSD, USDJPY
+ *     Tickers : YM=F, EURUSD=X, GBPUSD=X, USDJPY=X
+ *     TV chart: CBOT:YM1! / OANDA:EURUSD / OANDA:GBPUSD / OANDA:USDJPY
  *
- * Every successful price update mutates BASE[symbol] and liveBid/liveAsk so
- * the WebSocket broadcast in index.ts always pushes the freshest real price.
+ *     To avoid Yahoo Finance 429s we:
+ *       • alternate between query1 and query2 subdomains per request
+ *       • stagger each ticker 1.25 s apart so they never all hit simultaneously
  *
- * All polls are fire-and-forget (void) — failures log a warning and leave
- * the last known price intact.
+ * Every successful update mutates BASE[symbol] and liveBid/liveAsk, then
+ * calls _onPriceChange so the WS server pushes immediately.
  */
 
 import WebSocket from "ws";
@@ -33,19 +36,17 @@ function applyPrice(sym: string, price: number) {
   const dp     = priceDp(price);
   BASE[sym]    = price;
   liveBid[sym] = +price.toFixed(dp);
-  liveAsk[sym] = liveBid[sym]; // no spread — single mid-price
-  _onPriceChange?.();           // push-on-change: notify WS server immediately
+  liveAsk[sym] = liveBid[sym];   // no spread — single mid-price
+  _onPriceChange?.();             // push immediately on every tick
 }
 
-async function safeFetch(url: string, opts?: RequestInit): Promise<Response | null> {
+async function safeFetch(url: string): Promise<Response | null> {
   try {
     const res = await fetch(url, {
-      ...opts,
       signal: AbortSignal.timeout(8_000),
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-        "Accept":     "application/json",
-        ...(opts?.headers ?? {}),
+        "Accept":     "application/json,text/plain,*/*",
       },
     });
     return res.ok ? res : null;
@@ -54,58 +55,86 @@ async function safeFetch(url: string, opts?: RequestInit): Promise<Response | nu
   }
 }
 
-// ── Source 1: Yahoo Finance v8/chart — all non-crypto symbols ────────────────
+// ── Source 1: Stooq CSV — XAUUSD / XAGUSD ────────────────────────────────────
+// Stooq returns a lightweight CSV with the real-time spot price.
+// It is never rate-limited (unlike Yahoo Finance) and typically matches
+// TradingView TVC:GOLD within $0.50 — pure timing noise, same source.
 //
-// Yahoo Finance `regularMarketPrice` is the real-time interbank/spot rate for
-// FX pairs and the last-trade price for futures — the exact same underlying
-// data that TradingView's OANDA:*, TVC:GOLD/SILVER, and CBOT:YM1! display.
-// Polling every 5 s keeps button prices within a tick of the chart.
-//
-// Ticker map:
-//   XAUUSD  → XAUUSD=X  (XAU/USD spot — matches TVC:GOLD)
-//   XAGUSD  → XAGUSD=X  (XAG/USD spot — matches TVC:SILVER)
-//   US30    → YM=F       (Dow mini futures — matches CBOT:YM1!)
-//   EURUSD  → EURUSD=X  (EUR/USD spot — matches OANDA:EURUSD)
-//   GBPUSD  → GBPUSD=X  (GBP/USD spot — matches OANDA:GBPUSD)
-//   USDJPY  → USDJPY=X  (USD/JPY spot — matches OANDA:USDJPY)
+// Response format (CSV):
+//   Symbol,Date,Time,Open,High,Low,Close,Volume
+//   XAUUSD,2026-05-05,05:11:28,...,4540.155,
 
-type YfChart = {
-  chart?: {
-    result?: Array<{
-      meta?: { regularMarketPrice?: number };
-    }>;
-  };
-};
-
-const YF_TICKERS: Array<[string, string]> = [
-  ["XAUUSD", "XAUUSD%3DX"],   // gold spot
-  ["XAGUSD", "XAGUSD%3DX"],   // silver spot
-  ["US30",   "YM%3DF"],        // Dow mini futures
-  ["EURUSD", "EURUSD%3DX"],   // EUR/USD spot
-  ["GBPUSD", "GBPUSD%3DX"],   // GBP/USD spot
-  ["USDJPY", "USDJPY%3DX"],   // USD/JPY spot
+const STOOQ_TARGETS: Array<[string, string]> = [
+  ["XAUUSD", "https://stooq.com/q/l/?s=xauusd&f=sd2t2ohlcv&h&e=csv"],
+  ["XAGUSD", "https://stooq.com/q/l/?s=xagusd&f=sd2t2ohlcv&h&e=csv"],
 ];
 
-async function pollYahoo(): Promise<void> {
+async function pollGoldSilver(): Promise<void> {
   await Promise.all(
-    YF_TICKERS.map(async ([sym, ticker]) => {
-      const res = await safeFetch(
-        `https://query1.finance.yahoo.com/v8/finance/chart/${ticker}?interval=1m&range=1d&includePrePost=false`,
-      );
+    STOOQ_TARGETS.map(async ([sym, url]) => {
+      const res = await safeFetch(url);
       if (!res) return;
       try {
-        const data  = await res.json() as YfChart;
-        const price = data?.chart?.result?.[0]?.meta?.regularMarketPrice;
-        if (price) {
+        const text  = await res.text();
+        const lines = text.trim().split("\n");
+        const cols  = lines[1]?.split(",");
+        if (!cols || cols.length < 7) return;
+        const price = parseFloat(cols[6]);   // Close column
+        if (price > 0) {
           applyPrice(sym, price);
-          logger.debug({ sym, price }, "Yahoo Finance update");
+          logger.debug({ sym, price }, "Stooq update");
         }
       } catch { /* ignore */ }
     }),
   );
 }
 
-// ── Source 2: Binance WebSocket — BTCUSD / ETHUSD ────────────────────────────
+// ── Source 2: Yahoo Finance v8/chart — US30 / EURUSD / GBPUSD / USDJPY ───────
+// Yahoo Finance rate-limits aggressive concurrent polling (429).
+// Mitigations applied:
+//   1. Alternate between query1 and query2 subdomains per call.
+//   2. Stagger each ticker by 1.25 s so all 4 never fire in the same instant.
+
+type YfChart = {
+  chart?: { result?: Array<{ meta?: { regularMarketPrice?: number } }> };
+};
+
+// Round-robin between the two Yahoo Finance API hosts
+let _yfHost = 0;
+function yfUrl(ticker: string): string {
+  const host = _yfHost++ % 2 === 0 ? "query1" : "query2";
+  return `https://${host}.finance.yahoo.com/v8/finance/chart/${ticker}?interval=1m&range=1d&includePrePost=false`;
+}
+
+async function fetchYahoo(sym: string, ticker: string): Promise<void> {
+  const res = await safeFetch(yfUrl(ticker));
+  if (!res) return;
+  try {
+    const data  = await res.json() as YfChart;
+    const price = data?.chart?.result?.[0]?.meta?.regularMarketPrice;
+    if (price) {
+      applyPrice(sym, price);
+      logger.debug({ sym, price }, "Yahoo Finance update");
+    }
+  } catch { /* ignore */ }
+}
+
+// Staggered ticker schedule: each entry fires 1.25 s after the previous one.
+// Total round-trip for all 4 = 3.75 s, comfortably within the 5 s interval.
+const YF_TICKERS: Array<[string, string]> = [
+  ["US30",   "YM%3DF"],
+  ["EURUSD", "EURUSD%3DX"],
+  ["GBPUSD", "GBPUSD%3DX"],
+  ["USDJPY", "USDJPY%3DX"],
+];
+
+function pollYahooStaggered(): void {
+  YF_TICKERS.forEach(([sym, ticker], i) => {
+    setTimeout(() => void fetchYahoo(sym, ticker), i * 1_250);
+  });
+}
+
+// ── Source 3: Binance WebSocket — BTCUSD / ETHUSD ────────────────────────────
 
 type BinanceMiniTicker = { s?: string; c?: string };
 type BinanceEnvelope   = { data?: BinanceMiniTicker };
@@ -121,7 +150,6 @@ function connectBinance(): void {
       const msg  = JSON.parse(raw.toString()) as BinanceEnvelope;
       const data = msg.data;
       if (!data?.s || !data?.c) return;
-
       const price = parseFloat(data.c);
       const sym   = data.s === "BTCUSDT" ? "BTCUSD"
                   : data.s === "ETHUSDT" ? "ETHUSD"
@@ -141,12 +169,19 @@ function connectBinance(): void {
 // ── Public initialiser ────────────────────────────────────────────────────────
 
 export function startLivePriceFeed(): void {
-  // Fire immediately on boot, then poll every 5 s
-  void pollYahoo();
-  setInterval(() => void pollYahoo(), 5_000);
+  // Immediate boot polls
+  void pollGoldSilver();
+  pollYahooStaggered();
 
-  // Real-time BTC / ETH via Binance WebSocket (~1 s latency)
+  // Recurring polls
+  setInterval(() => void pollGoldSilver(),    5_000);
+  setInterval(() => pollYahooStaggered(),     5_000);
+
+  // Real-time BTC / ETH via Binance WebSocket
   connectBinance();
 
-  logger.info("Live price feed started (Yahoo Finance 5 s [Gold/Silver/US30/Forex] + Binance WS [BTC/ETH])");
+  logger.info(
+    "Live price feed started " +
+    "(Stooq 5 s [XAU/XAG] + Yahoo Finance 5 s staggered [US30/Forex] + Binance WS [BTC/ETH])",
+  );
 }

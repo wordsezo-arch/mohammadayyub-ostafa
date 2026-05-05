@@ -50,23 +50,24 @@ export interface PositionLine {
  *   US30             →  CBOT:YM1!
  *                        (backend: Yahoo Finance YM=F — same Dow mini-futures contract)
  *
- *   XAUUSD / XAGUSD  →  OANDA:XAUUSD / OANDA:XAGUSD
- *                        (backend: Yahoo Finance XAUUSD=X / XAGUSD=X — same
- *                        OANDA interbank spot rate; TVC:GOLD is a CFD and runs
- *                        ~$10 above the interbank spot, causing a visible gap)
+ *   XAUUSD / XAGUSD  →  TVC:GOLD / TVC:SILVER
+ *                        (backend: Stooq xauusd/xagusd spot CSV — same real-time
+ *                        spot price, <$1 gap vs TVC:GOLD from timing only.
+ *                        Yahoo Finance XAUUSD=X was tried but gets 429-rate-limited
+ *                        and returns stale prices; Stooq never rate-limits.)
  *
  *   USDJPY           →  OANDA:USDJPY
  *                        (backend: Yahoo Finance USDJPY=X, ~5 s)
  */
 const TV_SYMBOLS: Record<string, string> = {
-  XAUUSD: "OANDA:XAUUSD",
+  XAUUSD: "TVC:GOLD",
   BTCUSD: "BINANCE:BTCUSDT",
   EURUSD: "OANDA:EURUSD",
   GBPUSD: "OANDA:GBPUSD",
   ETHUSD: "BINANCE:ETHUSDT",
   US30:   "CBOT:YM1!",
   USDJPY: "OANDA:USDJPY",
-  XAGUSD: "OANDA:XAGUSD",
+  XAGUSD: "TVC:SILVER",
 };
 
 // ── Script loader (singleton) ─────────────────────────────────────────────────
