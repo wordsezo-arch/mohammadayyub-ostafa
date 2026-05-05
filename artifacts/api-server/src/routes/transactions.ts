@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db, transactionsTable } from "@workspace/db";
 import { desc, eq, and } from "drizzle-orm";
-import { computeBalance, TX_FEE } from "../lib/balance";
+import { computeWallet, TX_FEE } from "../lib/balance";
 import { verifyTRC20Txid } from "../lib/tronVerify";
 
 const router = Router();
@@ -168,7 +168,10 @@ router.post("/transactions/deposit", async (req, res) => {
 router.post("/transactions/withdraw", async (req, res) => {
   if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
 
-  const { method, amount: rawAmount, address, cardLast4, note } = req.body as Record<string, unknown>;
+  const {
+    method, amount: rawAmount, address, cardLast4, note,
+    recipientPhone: rawPhone, recipientName: rawName,
+  } = req.body as Record<string, unknown>;
   const amount = parseFloat(String(rawAmount ?? ""));
 
   if (!method || typeof method !== "string") {
@@ -180,29 +183,56 @@ router.post("/transactions/withdraw", async (req, res) => {
   if (method === "crypto_trc20" && (!address || typeof address !== "string" || !address.trim())) {
     res.status(400).json({ error: "TRC20 wallet address is required." }); return;
   }
+  if (method === "whish_money") {
+    if (!rawPhone || typeof rawPhone !== "string" || !rawPhone.trim()) {
+      res.status(400).json({ error: "Recipient phone number is required." }); return;
+    }
+    if (!rawName || typeof rawName !== "string" || !rawName.trim()) {
+      res.status(400).json({ error: "Recipient full name is required." }); return;
+    }
+  }
 
   const totalDeduction = amount + TX_FEE;
 
   try {
-    const { balance } = await computeBalance(req.user.id);
-    if (balance < totalDeduction) {
-      res.status(400).json({
-        error: `Insufficient balance. You need $${totalDeduction.toFixed(2)} (amount + $${TX_FEE.toFixed(2)} fee) but your available balance is $${balance.toFixed(2)}.`,
-      });
+    const wallet = await computeWallet(req.user.id);
+
+    // When open trades exist, use free margin (equity − used margin) as the cap.
+    // This prevents over-withdrawal that would trigger a stop-out.
+    const availableFunds = wallet.hasOpenTrades
+      ? Math.min(wallet.balance, wallet.freeMargin)
+      : wallet.balance;
+
+    if (availableFunds < totalDeduction) {
+      const errMsg = wallet.hasOpenTrades
+        ? `Insufficient free margin. You need $${totalDeduction.toFixed(2)} (amount + $${TX_FEE.toFixed(2)} fee), but your free margin is $${wallet.freeMargin.toFixed(2)}. Close some open positions to free up margin first.`
+        : `Insufficient balance. You need $${totalDeduction.toFixed(2)} (amount + $${TX_FEE.toFixed(2)} fee) but your available balance is $${wallet.balance.toFixed(2)}.`;
+      res.status(400).json({ error: errMsg });
       return;
     }
+
+    const recipientPhone = typeof rawPhone === "string" ? rawPhone.trim() : null;
+    const recipientName  = typeof rawName  === "string" ? rawName.trim()  : null;
+
+    const txAddress = method === "whish_money"
+      ? recipientPhone
+      : (typeof address === "string" ? address.trim() : null);
+
+    const txNote = method === "whish_money"
+      ? `Whish Money withdrawal — Recipient: ${recipientName}, Phone: ${recipientPhone}`
+      : (typeof note === "string" ? note : `USDT TRC20 withdrawal — funds locked pending admin processing`);
 
     const [tx] = await db.insert(transactionsTable).values({
       userId:    req.user.id,
       type:      "withdrawal",
-      method:    method as "crypto_trc20" | "card_visa" | "card_mastercard",
+      method:    method as "crypto_trc20" | "card_visa" | "card_mastercard" | "whish_money",
       amount:    amount.toString(),
       fee:       TX_FEE.toFixed(2),
-      currency:  method === "crypto_trc20" ? "USDT" : "USD",
+      currency:  "USD",
       status:    "pending",
-      address:   typeof address === "string" ? address.trim() : null,
+      address:   txAddress,
       cardLast4: typeof cardLast4 === "string" ? cardLast4 : null,
-      note:      typeof note === "string" ? note : `USDT TRC20 withdrawal — funds locked pending admin processing`,
+      note:      txNote,
       txidVerified: "skipped",
     }).returning();
 

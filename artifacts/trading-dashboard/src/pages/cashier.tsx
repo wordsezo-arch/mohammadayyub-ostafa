@@ -406,25 +406,37 @@ function DepositTab() {
   );
 }
 
-// ── Withdraw Tab ──────────────────────────────────────────────────────────────
-function WithdrawTab() {
+// ── Wallet type ───────────────────────────────────────────────────────────────
+interface WalletData {
+  balance: number; equity: number; freeMargin: number;
+  margin: number; floatingPnl: number; marginLevel: number;
+}
+
+// ── Shared wallet hook used by both withdraw sub-forms ────────────────────────
+function useWallet() {
+  return useQuery<WalletData>({
+    queryKey: ["wallet"],
+    queryFn: () => fetch("/api/wallet", { credentials: "include" }).then(r => r.json()),
+    refetchInterval: 8000,
+  });
+}
+
+// ── USDT Crypto withdrawal sub-form ──────────────────────────────────────────
+function CryptoWithdrawForm({ wallet }: { wallet: WalletData | undefined }) {
   const [amount,     setAmount]     = useState("");
   const [address,    setAddress]    = useState("");
   const [submitting, setSubmitting] = useState(false);
   const { toast } = useToast();
   const qc = useQueryClient();
 
-  const parsedAmount   = parseFloat(amount) || 0;
-  const isValidAmount  = parsedAmount >= MIN_WITHDRAW;
-  const totalDeducted  = parsedAmount + TX_FEE;
+  const parsedAmount  = parseFloat(amount) || 0;
+  const isValidAmount = parsedAmount >= MIN_WITHDRAW;
+  const totalDeducted = parsedAmount + TX_FEE;
 
-  const { data: wallet } = useQuery<{ balance: number }>({
-    queryKey: ["wallet"],
-    queryFn: () => fetch("/api/wallet", { credentials: "include" }).then(r => r.json()),
-    refetchInterval: 10000,
-  });
-  const availableBalance = wallet?.balance ?? null;
-  const hasEnough = availableBalance !== null ? availableBalance >= totalDeducted : true;
+  const availableFunds = wallet
+    ? (wallet.margin > 0 ? Math.min(wallet.balance, wallet.freeMargin) : wallet.balance)
+    : null;
+  const hasEnough = availableFunds !== null ? availableFunds >= totalDeducted : true;
 
   const handleSubmit = async () => {
     if (!isValidAmount) { toast({ title: "Invalid amount", description: `Minimum withdrawal is $${MIN_WITHDRAW}.`, variant: "destructive" }); return; }
@@ -439,103 +451,346 @@ function WithdrawTab() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Failed");
-      toast({
-        title: "Withdrawal Requested",
-        description: `$${parsedAmount.toFixed(2)} locked for withdrawal. Total deducted: $${totalDeducted.toFixed(2)} (inc. $${TX_FEE} fee). Admin will process within 1–24 hrs.`,
-      });
+      toast({ title: "Withdrawal Requested", description: `$${parsedAmount.toFixed(2)} locked. Total deducted: $${totalDeducted.toFixed(2)} (inc. $${TX_FEE} fee). Admin processes within 1–24 hrs.` });
       qc.invalidateQueries({ queryKey: getGetTransactionsQueryKey() });
       qc.invalidateQueries({ queryKey: ["wallet"] });
       setAmount(""); setAddress("");
     } catch (e: unknown) {
       toast({ title: "Error", description: (e as Error).message, variant: "destructive" });
-    } finally {
-      setSubmitting(false);
-    }
+    } finally { setSubmitting(false); }
   };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2 text-sm font-semibold">
+        <Bitcoin className="h-4 w-4 text-yellow-400" />Withdraw USDT (TRC20)
+      </div>
+
+      <MarginSummary wallet={wallet} amount={parsedAmount} />
+
+      <div>
+        <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider">Amount (USD)</label>
+        <div className="relative mt-1.5">
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-mono text-sm">$</span>
+          <input type="text" inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
+            placeholder={`Min. ${MIN_WITHDRAW}.00`}
+            className={`w-full h-10 rounded-md border bg-muted/50 pl-7 pr-4 font-mono text-sm focus:outline-none transition-colors ${isValidAmount && !hasEnough ? "border-destructive" : "border-border focus:border-primary"}`} />
+        </div>
+        <div className="flex gap-1.5 mt-2 flex-wrap">
+          {[10, 50, 100, 250, 500].map(q => (
+            <button key={q} onClick={() => setAmount(String(q))}
+              className="text-xs px-2.5 py-1 rounded border border-border hover:border-primary hover:text-primary transition-colors">${q}</button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider">Your USDT TRC20 Address</label>
+        <input type="text" value={address} onChange={e => setAddress(e.target.value)}
+          placeholder="TRC20 address starting with T..."
+          className="mt-1.5 w-full h-10 rounded-md border border-border bg-muted/50 px-3 font-mono text-sm focus:outline-none focus:border-primary" />
+        <p className="text-[11px] text-muted-foreground mt-1">Double-check your address — crypto transfers are irreversible.</p>
+      </div>
+
+      {isValidAmount && <FeeNote type="withdraw" amount={parsedAmount} />}
+      {isValidAmount && !hasEnough && (
+        <div className="flex items-start gap-2 rounded-md bg-destructive/10 border border-destructive/30 px-3 py-2 text-xs text-destructive">
+          <XCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+          <span>
+            {wallet && wallet.margin > 0
+              ? `Insufficient free margin. Need $${totalDeducted.toFixed(2)}, free margin: $${wallet.freeMargin.toFixed(2)}. Close open positions to release funds.`
+              : `Insufficient balance. Need $${totalDeducted.toFixed(2)}, available: $${(availableFunds ?? 0).toFixed(2)}.`}
+          </span>
+        </div>
+      )}
+
+      <WithdrawSummaryTable amount={parsedAmount} currency="USDT" />
+
+      <WithdrawDisclaimer />
+
+      <button onClick={handleSubmit} disabled={submitting || !isValidAmount || !address.trim() || !hasEnough}
+        className="w-full h-11 rounded-md bg-destructive text-destructive-foreground font-semibold text-sm hover:bg-destructive/90 disabled:opacity-50 transition-colors flex items-center justify-center gap-2">
+        {submitting ? <><div className="h-4 w-4 border-2 border-destructive-foreground border-t-transparent rounded-full animate-spin" />Processing…</>
+          : `Withdraw $${isValidAmount ? parsedAmount.toFixed(2) : "0.00"} USDT`}
+      </button>
+    </div>
+  );
+}
+
+// ── Whish Money withdrawal sub-form ──────────────────────────────────────────
+function WhishWithdrawForm({ wallet }: { wallet: WalletData | undefined }) {
+  const [amount,    setAmount]    = useState("");
+  const [phone,     setPhone]     = useState("");
+  const [fullName,  setFullName]  = useState("");
+  const [submitting,setSubmitting]= useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const { toast } = useToast();
+  const qc = useQueryClient();
+
+  const parsedAmount  = parseFloat(amount) || 0;
+  const isValidAmount = parsedAmount >= MIN_WITHDRAW;
+  const totalDeducted = parsedAmount + TX_FEE;
+
+  // Lebanese phone basic validation: starts with +961 or 0, ≥8 digits
+  const cleanPhone = phone.replace(/\s+/g, "");
+  const phoneValid = /^(\+961|0)(3|70|71|76|78|79|81)\d{6}$/.test(cleanPhone);
+
+  const availableFunds = wallet
+    ? (wallet.margin > 0 ? Math.min(wallet.balance, wallet.freeMargin) : wallet.balance)
+    : null;
+  const hasEnough = availableFunds !== null ? availableFunds >= totalDeducted : true;
+
+  const handleSubmit = async () => {
+    if (!isValidAmount) { toast({ title: "Invalid amount", description: `Minimum $${MIN_WITHDRAW}.`, variant: "destructive" }); return; }
+    if (!phoneValid)    { toast({ title: "Invalid phone", description: "Enter a valid Lebanese mobile number (e.g. +961 81 059 623).", variant: "destructive" }); return; }
+    if (!fullName.trim()){ toast({ title: "Name required", description: "Enter the full name matching the Whish account.", variant: "destructive" }); return; }
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/transactions/withdraw", {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          method: "whish_money", amount: parsedAmount,
+          recipientPhone: cleanPhone, recipientName: fullName.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Failed");
+      qc.invalidateQueries({ queryKey: getGetTransactionsQueryKey() });
+      qc.invalidateQueries({ queryKey: ["wallet"] });
+      setConfirmed(true);
+      setAmount(""); setPhone(""); setFullName("");
+    } catch (e: unknown) {
+      toast({ title: "Error", description: (e as Error).message, variant: "destructive" });
+    } finally { setSubmitting(false); }
+  };
+
+  if (confirmed) {
+    return (
+      <div className="rounded-xl p-6 text-center space-y-4"
+        style={{ background: "linear-gradient(135deg,#00b06b0d,#f7941d0d)", border: "1px solid #00b06b44" }}>
+        <div className="h-14 w-14 rounded-full flex items-center justify-center mx-auto"
+          style={{ background: "linear-gradient(135deg,#00b06b,#f7941d)" }}>
+          <CheckCircle className="h-7 w-7 text-white" />
+        </div>
+        <div>
+          <p className="text-base font-bold text-foreground">Request Received</p>
+          <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
+            Your withdrawal of <strong className="text-foreground">${parsedAmount > 0 ? (parsedAmount - TX_FEE).toFixed(2) : "—"}</strong> via Whish Money has been submitted.
+          </p>
+        </div>
+        <div className="rounded-lg p-3 text-xs text-left space-y-1"
+          style={{ background: "#00b06b10", border: "1px solid #00b06b33", color: "#00b06b" }}>
+          <p className="font-semibold" style={{ color: "#00b06b" }}>What happens next:</p>
+          <p>• Admin will verify and process your request within <strong>24 hours</strong></p>
+          <p>• You will receive the <strong>Whish Reference Number</strong> via SMS or Email</p>
+          <p>• Use that reference to collect your cash at any Whish agent or via the app</p>
+        </div>
+        <button onClick={() => setConfirmed(false)}
+          className="text-xs text-muted-foreground hover:text-foreground underline transition-colors">
+          Submit another request
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2 text-sm font-semibold">
+          <div className="h-5 w-5 rounded-full flex items-center justify-center text-xs font-black text-white"
+            style={{ background: "linear-gradient(135deg,#00b06b,#f7941d)" }}>W</div>
+          Withdraw via Whish Money
+        </div>
+        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full"
+          style={{ background: "#00b06b18", border: "1px solid #00b06b55", color: "#00b06b" }}>
+          <BadgeCheck className="h-3 w-3" />Lebanon Only
+        </span>
+      </div>
+
+      <MarginSummary wallet={wallet} amount={parsedAmount} />
+
+      {/* Amount */}
+      <div>
+        <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider">Amount (USD)</label>
+        <div className="relative mt-1.5">
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-mono text-sm">$</span>
+          <input type="text" inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
+            placeholder={`Min. ${MIN_WITHDRAW}.00`}
+            className={`w-full h-10 rounded-md border bg-muted/50 pl-7 pr-4 font-mono text-sm focus:outline-none transition-colors ${isValidAmount && !hasEnough ? "border-destructive" : "border-border focus:border-primary"}`} />
+        </div>
+        <div className="flex gap-1.5 mt-2 flex-wrap">
+          {[10, 50, 100, 200, 500].map(q => (
+            <button key={q} onClick={() => setAmount(String(q))}
+              className="text-xs px-2.5 py-1 rounded border transition-colors"
+              style={{ borderColor: "#00b06b33" }}>
+              ${q}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {isValidAmount && <FeeNote type="withdraw" amount={parsedAmount} />}
+      {isValidAmount && !hasEnough && (
+        <div className="flex items-start gap-2 rounded-md bg-destructive/10 border border-destructive/30 px-3 py-2 text-xs text-destructive">
+          <XCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+          <span>
+            {wallet && wallet.margin > 0
+              ? `Insufficient free margin. Need $${totalDeducted.toFixed(2)}, free margin: $${wallet.freeMargin.toFixed(2)}. Close open positions first.`
+              : `Insufficient balance. Need $${totalDeducted.toFixed(2)}, available: $${(availableFunds ?? 0).toFixed(2)}.`}
+          </span>
+        </div>
+      )}
+
+      {/* Recipient Phone */}
+      <div>
+        <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider flex items-center gap-1.5">
+          Recipient Phone Number
+          <span className="text-red-400 normal-case font-normal">(required)</span>
+        </label>
+        <input type="tel" value={phone} onChange={e => setPhone(e.target.value)}
+          placeholder="+961 81 059 623"
+          className={`mt-1.5 w-full h-10 rounded-md border bg-muted/50 px-3 font-mono text-sm focus:outline-none transition-colors ${phone && !phoneValid ? "border-red-500/60" : "border-border focus:border-primary"}`} />
+        {phone && !phoneValid && (
+          <p className="text-[11px] text-red-400 mt-1">Must be a valid Lebanese mobile number (+961 or 0, prefix 03/70/71/76/78/79/81)</p>
+        )}
+        {phone && phoneValid && (
+          <p className="text-[11px] text-emerald-400 mt-1 flex items-center gap-1"><CheckCircle className="h-3 w-3" />Valid Lebanese number</p>
+        )}
+      </div>
+
+      {/* Recipient Full Name */}
+      <div>
+        <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider flex items-center gap-1.5">
+          Full Name (matching official ID)
+          <span className="text-red-400 normal-case font-normal">(required)</span>
+        </label>
+        <input type="text" value={fullName} onChange={e => setFullName(e.target.value)}
+          placeholder="e.g. Ahmad Khalil"
+          className="mt-1.5 w-full h-10 rounded-md border border-border bg-muted/50 px-3 text-sm focus:outline-none focus:border-primary" />
+        <p className="text-[11px] text-muted-foreground mt-1">Must match the name registered on your Whish account / official ID.</p>
+      </div>
+
+      <WithdrawSummaryTable amount={parsedAmount} currency="USD" />
+
+      {/* Notice */}
+      <div className="rounded-md p-3 text-xs space-y-1"
+        style={{ background: "#00b06b08", border: "1px solid #00b06b33" }}>
+        <p className="font-semibold" style={{ color: "#00b06b" }}>📋 What happens after you submit:</p>
+        <p className="text-muted-foreground">• Funds are <strong className="text-foreground">locked immediately</strong> from your balance</p>
+        <p className="text-muted-foreground">• Admin reviews and processes within <strong className="text-foreground">24 hours</strong></p>
+        <p className="text-muted-foreground">• You'll receive the <strong className="text-foreground">Whish Reference Number</strong> via SMS/Email</p>
+        <p className="text-muted-foreground">• If rejected, funds are <strong className="text-foreground">fully refunded</strong></p>
+      </div>
+
+      <button onClick={handleSubmit}
+        disabled={submitting || !isValidAmount || !phoneValid || !fullName.trim() || !hasEnough}
+        className="w-full h-11 rounded-md font-semibold text-sm disabled:opacity-50 transition-colors flex items-center justify-center gap-2 text-white"
+        style={{ background: "linear-gradient(90deg,#00b06b,#f7941d)" }}>
+        {submitting
+          ? <><Loader2 className="h-4 w-4 animate-spin" />Processing…</>
+          : `Withdraw $${isValidAmount ? parsedAmount.toFixed(2) : "0.00"} via Whish`}
+      </button>
+    </div>
+  );
+}
+
+// ── Shared sub-components ─────────────────────────────────────────────────────
+function MarginSummary({ wallet, amount }: { wallet: WalletData | undefined; amount: number }) {
+  if (!wallet) return null;
+  const hasOpenTrades  = wallet.margin > 0;
+  const availableFunds = hasOpenTrades ? Math.min(wallet.balance, wallet.freeMargin) : wallet.balance;
+  return (
+    <div className="rounded-md border border-border bg-muted/30 overflow-hidden">
+      <div className="grid grid-cols-2 sm:grid-cols-4 divide-x divide-border">
+        {[
+          { label: "Balance",      value: `$${wallet.balance.toFixed(2)}`,     cls: "text-foreground" },
+          { label: "Equity",       value: `$${wallet.equity.toFixed(2)}`,      cls: wallet.equity >= wallet.balance ? "text-emerald-400" : "text-red-400" },
+          { label: "Used Margin",  value: `$${wallet.margin.toFixed(2)}`,      cls: "text-foreground" },
+          { label: "Free Margin",  value: `$${wallet.freeMargin.toFixed(2)}`,  cls: wallet.freeMargin < 0 ? "text-destructive" : "text-foreground" },
+        ].map(r => (
+          <div key={r.label} className="flex flex-col items-center py-2 px-1 text-center">
+            <span className="text-[9px] text-muted-foreground uppercase tracking-wider font-medium">{r.label}</span>
+            <span className={`text-xs font-bold font-mono mt-0.5 ${r.cls}`}>{r.value}</span>
+          </div>
+        ))}
+      </div>
+      {hasOpenTrades && (
+        <div className="border-t border-border px-3 py-1.5 text-[11px] flex items-center gap-1.5"
+          style={{ background: "#f7941d08", color: "#f7941d99" }}>
+          <AlertCircle className="h-3 w-3 shrink-0" style={{ color: "#f7941d" }} />
+          <span>
+            You have open trades — withdrawable limit is your <strong style={{ color: "#f7941d" }}>
+              {amount > 0 ? (availableFunds >= amount + TX_FEE ? "free margin ✓" : "free margin (insufficient)") : "free margin"}
+            </strong> (${availableFunds.toFixed(2)})
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WithdrawSummaryTable({ amount, currency }: { amount: number; currency: string }) {
+  if (amount < MIN_WITHDRAW) return null;
+  const totalDeducted = amount + TX_FEE;
+  return (
+    <div className="rounded-md border border-border divide-y divide-border text-xs">
+      {[
+        { label: "Withdrawal amount",           value: `$${amount.toFixed(2)} ${currency}`, cls: "" },
+        { label: "Processing fee",              value: `−$${TX_FEE.toFixed(2)}`,            cls: "text-destructive" },
+        { label: "Total deducted from balance", value: `$${totalDeducted.toFixed(2)}`,      cls: "font-bold text-foreground" },
+      ].map(r => (
+        <div key={r.label} className="flex justify-between items-center px-3 py-2">
+          <span className="text-muted-foreground">{r.label}</span>
+          <span className={`font-mono ${r.cls}`}>{r.value}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function WithdrawDisclaimer() {
+  return (
+    <div className="rounded-md bg-yellow-500/5 border border-yellow-500/20 p-3 text-xs text-yellow-400/80 space-y-0.5">
+      <p>• Funds are <strong>locked immediately</strong> upon submission</p>
+      <p>• Processed within <strong>1–24 hours</strong> by admin</p>
+      <p>• If rejected, funds are <strong>fully refunded</strong> to your balance</p>
+    </div>
+  );
+}
+
+// ── Withdraw Tab (method switcher) ────────────────────────────────────────────
+function WithdrawTab() {
+  const [wMethod, setWMethod] = useState<"crypto" | "whish">("crypto");
+  const { data: wallet } = useWallet();
 
   return (
     <div className="space-y-5">
       <SecurityBadges />
-      <div className="rounded-lg border border-border bg-card p-5 space-y-4">
-        <div className="flex items-center gap-2 text-sm font-semibold">
-          <Bitcoin className="h-4 w-4 text-yellow-400" />Withdraw USDT (TRC20)
-        </div>
 
-        {availableBalance !== null && (
-          <div className="flex items-center justify-between rounded-md bg-muted/50 border border-border px-3 py-2 text-sm">
-            <span className="text-muted-foreground text-xs uppercase font-semibold tracking-wider">Available Balance</span>
-            <span className={`font-bold font-mono ${availableBalance <= 0 ? "text-destructive" : "text-foreground"}`}>
-              ${availableBalance.toFixed(2)}
-            </span>
-          </div>
-        )}
-
-        <div>
-          <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider">Amount (USDT)</label>
-          <div className="relative mt-1.5">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-mono text-sm">$</span>
-            <input type="text" inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
-              placeholder={`Min. ${MIN_WITHDRAW}.00`}
-              className={`w-full h-10 rounded-md border bg-muted/50 pl-7 pr-4 font-mono text-sm focus:outline-none transition-colors ${
-                isValidAmount && !hasEnough ? "border-destructive focus:border-destructive" : "border-border focus:border-primary"
-              }`} />
-          </div>
-          <div className="flex gap-1.5 mt-2 flex-wrap">
-            {[10, 50, 100, 250, 500].map(q => (
-              <button key={q} onClick={() => setAmount(String(q))}
-                className="text-xs px-2.5 py-1 rounded border border-border hover:border-primary hover:text-primary transition-colors">${q}</button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider">Your USDT TRC20 Address</label>
-          <input type="text" value={address} onChange={e => setAddress(e.target.value)}
-            placeholder="TRC20 address starting with T..."
-            className="mt-1.5 w-full h-10 rounded-md border border-border bg-muted/50 px-3 font-mono text-sm focus:outline-none focus:border-primary" />
-          <p className="text-[11px] text-muted-foreground mt-1">Double-check your address — crypto transfers are irreversible.</p>
-        </div>
-
-        {isValidAmount && (
-          <div className="space-y-2">
-            <FeeNote type="withdraw" amount={parsedAmount} />
-            {!hasEnough && (
-              <div className="flex items-center gap-2 rounded-md bg-destructive/10 border border-destructive/30 px-3 py-2 text-xs text-destructive">
-                <XCircle className="h-3.5 w-3.5 shrink-0" />
-                Insufficient balance. Need ${totalDeducted.toFixed(2)}, available ${(availableBalance ?? 0).toFixed(2)}.
-              </div>
-            )}
-          </div>
-        )}
-
-        {isValidAmount && (
-          <div className="rounded-md border border-border divide-y divide-border text-xs">
-            {[
-              { label: "Withdrawal amount",          value: `$${parsedAmount.toFixed(2)} USDT`,  cls: "" },
-              { label: "Processing fee",             value: `−$${TX_FEE.toFixed(2)}`,            cls: "text-destructive" },
-              { label: "Total deducted from balance",value: `$${totalDeducted.toFixed(2)}`,      cls: "font-bold text-foreground" },
-            ].map(r => (
-              <div key={r.label} className="flex justify-between items-center px-3 py-2">
-                <span className="text-muted-foreground">{r.label}</span>
-                <span className={`font-mono ${r.cls}`}>{r.value}</span>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="rounded-md bg-yellow-500/5 border border-yellow-500/20 p-3 text-xs text-yellow-400/80 space-y-0.5">
-          <p>• Funds are <strong>locked immediately</strong> upon submission</p>
-          <p>• Processed within <strong>1–24 hours</strong> by admin</p>
-          <p>• If rejected, funds are <strong>fully refunded</strong> to your balance</p>
-        </div>
-
-        <button onClick={handleSubmit}
-          disabled={submitting || !isValidAmount || !address.trim() || !hasEnough}
-          className="w-full h-11 rounded-md bg-destructive text-destructive-foreground font-semibold text-sm hover:bg-destructive/90 disabled:opacity-50 transition-colors flex items-center justify-center gap-2">
-          {submitting
-            ? <><div className="h-4 w-4 border-2 border-destructive-foreground border-t-transparent rounded-full animate-spin" />Processing…</>
-            : `Withdraw $${isValidAmount ? parsedAmount.toFixed(2) : "0.00"} USDT`}
+      {/* Method switcher */}
+      <div className="flex gap-1 p-1 bg-muted rounded-lg">
+        <button onClick={() => setWMethod("crypto")}
+          className={`flex-1 py-2 text-sm font-medium rounded-md flex items-center justify-center gap-2 transition-colors ${wMethod === "crypto" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
+          <Bitcoin className="h-4 w-4 text-yellow-400" />USDT (TRC20)
         </button>
+        <button onClick={() => setWMethod("whish")}
+          className={`flex-1 py-2 text-sm font-medium rounded-md flex items-center justify-center gap-2 transition-colors ${wMethod === "whish" ? "shadow-sm" : "hover:text-foreground"}`}
+          style={wMethod === "whish"
+            ? { background: "linear-gradient(90deg,#00b06b22,#f7941d22)", color: "#00b06b", boxShadow: "0 1px 3px #00b06b33" }
+            : { color: "#00b06b99" }}>
+          <span className="h-4 w-4 rounded-full flex items-center justify-center text-xs font-black text-white"
+            style={{ background: "linear-gradient(135deg,#00b06b,#f7941d)" }}>W</span>
+          Whish Money
+        </button>
+      </div>
+
+      <div className="rounded-lg border bg-card p-5"
+        style={{ borderColor: wMethod === "whish" ? "#00b06b33" : undefined }}>
+        {wMethod === "crypto"
+          ? <CryptoWithdrawForm wallet={wallet} />
+          : <WhishWithdrawForm  wallet={wallet} />}
       </div>
     </div>
   );

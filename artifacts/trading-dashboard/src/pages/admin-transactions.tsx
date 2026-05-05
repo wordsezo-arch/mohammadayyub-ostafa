@@ -16,7 +16,7 @@ interface AdminCheck { isAdmin: boolean; userId: string | null; configured: bool
 interface Tx {
   id: number;
   type: "deposit" | "withdrawal";
-  method: "crypto_trc20" | "card_visa" | "card_mastercard";
+  method: "crypto_trc20" | "card_visa" | "card_mastercard" | "whish_money";
   amount: number;
   fee: number;
   currency: string;
@@ -24,6 +24,8 @@ interface Tx {
   address: string | null;
   cardLast4: string | null;
   note: string | null;
+  txid: string | null;
+  txidVerified: string | null;
   screenshotUrl: string | null;
   createdAt: string;
   updatedAt: string;
@@ -446,8 +448,30 @@ export default function AdminTransactions() {
                           </span>
                         </td>
                         <td className="px-3 py-3 text-xs"><MethodLabel method={tx.method} /></td>
-                        <td className="px-3 py-3 text-xs text-muted-foreground font-mono max-w-[140px] truncate" title={tx.address ?? tx.note ?? undefined}>
-                          {tx.address ?? (tx.cardLast4 ? `···· ${tx.cardLast4}` : tx.note ?? "—")}
+                        <td className="px-3 py-3 text-xs max-w-[180px]">
+                          {tx.method === "whish_money" ? (
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-1">
+                                <span className="inline-flex items-center gap-1 text-[9px] font-black px-1.5 py-0.5 rounded-full"
+                                  style={{ background: "linear-gradient(90deg,#00b06b22,#f7941d22)", color: "#00b06b", border: "1px solid #00b06b44" }}>
+                                  W
+                                </span>
+                                <span className="font-mono text-foreground truncate" title={tx.address ?? ""}>
+                                  {tx.address ?? "—"}
+                                </span>
+                              </div>
+                              {tx.note && (() => {
+                                const m = tx.note.match(/Recipient:\s*(.+?),\s*Phone:/);
+                                return m ? (
+                                  <div className="text-muted-foreground truncate" title={m[1]}>{m[1]}</div>
+                                ) : null;
+                              })()}
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground font-mono truncate block" title={tx.address ?? tx.note ?? undefined}>
+                              {tx.address ?? (tx.cardLast4 ? `···· ${tx.cardLast4}` : tx.note ?? "—")}
+                            </span>
+                          )}
                         </td>
                         <td className="px-3 py-3">
                           {tx.screenshotUrl ? (

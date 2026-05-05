@@ -12,6 +12,7 @@
  */
 import { db, tradesTable, transactionsTable } from "@workspace/db";
 import { eq, and, isNull } from "drizzle-orm";
+import { contractSizeFor, liveBid } from "./prices";
 
 export const INITIAL_BALANCE = 0.00;
 export const TX_FEE         = 1.00;
@@ -26,11 +27,20 @@ export function contractSize(symbol: string): number {
 }
 
 export interface BalanceComponents {
-  balance: number;
-  realizedPnl: number;
+  balance:          number;
+  realizedPnl:      number;
   totalCommissions: number;
-  depositCredit: number;
-  withdrawalDebit: number;
+  depositCredit:    number;
+  withdrawalDebit:  number;
+}
+
+export interface WalletComponents extends BalanceComponents {
+  equity:        number;
+  floatingPnl:   number;
+  usedMargin:    number;
+  freeMargin:    number;
+  marginLevel:   number;
+  hasOpenTrades: boolean;
 }
 
 /**
@@ -87,4 +97,43 @@ export async function computeBalance(userId?: string): Promise<BalanceComponents
   ).toFixed(2);
 
   return { balance, realizedPnl, totalCommissions, depositCredit, withdrawalDebit };
+}
+
+/**
+ * Full wallet snapshot for a specific authenticated user.
+ * Returns balance + live floating equity / margin / freeMargin.
+ * Used by the wallet route and the withdrawal route (free-margin check).
+ */
+export async function computeWallet(userId: string): Promise<WalletComponents> {
+  const [base, openTrades] = await Promise.all([
+    computeBalance(userId),
+    db.select().from(tradesTable).where(
+      and(eq(tradesTable.status, "open"), eq(tradesTable.userId, userId))
+    ),
+  ]);
+
+  let floatingPnl = 0;
+  let usedMargin  = 0;
+  for (const t of openTrades) {
+    const lots      = parseFloat(t.lots as string);
+    const openPrice = parseFloat(t.openPrice as string);
+    const cs        = contractSizeFor(t.symbol);
+    const cur       = liveBid[t.symbol] ?? openPrice;
+    floatingPnl    += (t.type === "buy" ? cur - openPrice : openPrice - cur) * lots * cs;
+    usedMargin     += (lots * cs * openPrice) / LEVERAGE;
+  }
+
+  const equity      = +(base.balance + floatingPnl).toFixed(2);
+  const freeMargin  = +(equity - usedMargin).toFixed(2);
+  const marginLevel = usedMargin > 0 ? +((equity / usedMargin) * 100).toFixed(2) : 0;
+
+  return {
+    ...base,
+    equity,
+    floatingPnl:   +floatingPnl.toFixed(2),
+    usedMargin:    +usedMargin.toFixed(2),
+    freeMargin,
+    marginLevel,
+    hasOpenTrades: openTrades.length > 0,
+  };
 }
