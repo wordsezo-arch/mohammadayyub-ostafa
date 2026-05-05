@@ -146,20 +146,44 @@ export default function Terminal() {
   // Falls back to the server WebSocket price when the widget hasn't ticked yet.
   const chartDirectPriceRef  = useRef<number | null>(null);
   const [chartDirectPrice, setChartDirectPrice] = useState<number | null>(null);
-  const activeSymbolRef = useRef(activeSymbol);
-  activeSymbolRef.current = activeSymbol;
+  const activeSymbolRef    = useRef(activeSymbol);
+  activeSymbolRef.current  = activeSymbol;
+
+  // If the TradingView widget stops sending postMessage ticks (common after
+  // minutes of use — chart goes idle or TV WebSocket reconnects), the last
+  // chartDirectPrice becomes stale while server WebSocket prices keep moving.
+  // This timer resets chartDirectPrice after 3 s of silence so the WebSocket
+  // price takes over automatically.
+  const CHART_STALE_MS  = 3_000;
+  const chartStaleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearChartStaleTimer = () => {
+    if (chartStaleTimer.current) {
+      clearTimeout(chartStaleTimer.current);
+      chartStaleTimer.current = null;
+    }
+  };
 
   const handlePriceTick = useRef((sym: string, price: number) => {
     if (sym !== activeSymbolRef.current) return;
     chartDirectPriceRef.current = price;
     setChartDirectPrice(price);
+
+    // Arm the staleness watchdog — resets itself on every tick
+    clearChartStaleTimer();
+    chartStaleTimer.current = setTimeout(() => {
+      // No tick for CHART_STALE_MS → fall back to WebSocket price
+      chartDirectPriceRef.current = null;
+      setChartDirectPrice(null);
+    }, CHART_STALE_MS);
   });
 
-  // Clear chart-direct price on symbol change so we don't show the old
-  // symbol's price while waiting for the widget's first tick on the new one.
+  // Clear chart-direct price and stale timer on symbol change or unmount
   useEffect(() => {
     chartDirectPriceRef.current = null;
     setChartDirectPrice(null);
+    clearChartStaleTimer();
+    return () => clearChartStaleTimer();
   }, [activeSymbol]);
 
   // ── Displayed prices ──────────────────────────────────────────────────────
