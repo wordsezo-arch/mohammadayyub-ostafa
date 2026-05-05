@@ -214,7 +214,7 @@ export default function Terminal() {
     return 100_000;
   };
 
-  const CLIENT_LEVERAGE = 100;
+  const CLIENT_LEVERAGE = 500; // must match server LEVERAGE constant in lib/balance.ts
 
   // Required margin for the current lot-size at the live entry price
   const lotsForMargin  = parseLots(lots);

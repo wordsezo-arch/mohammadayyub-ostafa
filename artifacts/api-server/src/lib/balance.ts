@@ -15,7 +15,7 @@ import { eq, and, isNull } from "drizzle-orm";
 
 export const INITIAL_BALANCE = 0.00;
 export const TX_FEE         = 1.00;
-export const LEVERAGE       = 100;   // 1:100
+export const LEVERAGE       = 500;   // 1:500  ← change this to adjust platform-wide leverage
 export const STOP_OUT_LEVEL = 50;    // close all positions when margin level ≤ 50 %
 
 export function contractSize(symbol: string): number {
