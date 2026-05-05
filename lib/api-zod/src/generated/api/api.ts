@@ -294,7 +294,12 @@ export const GetTradeSummaryResponse = zod.object({
 export const GetTransactionsResponseItem = zod.object({
   id: zod.number(),
   type: zod.enum(["deposit", "withdrawal"]),
-  method: zod.enum(["crypto_trc20", "card_visa", "card_mastercard"]),
+  method: zod.enum([
+    "crypto_trc20",
+    "card_visa",
+    "card_mastercard",
+    "whish_money",
+  ]),
   amount: zod.number(),
   currency: zod.string(),
   status: zod.enum(["pending", "completed", "failed", "cancelled"]),
@@ -312,7 +317,12 @@ export const GetTransactionsResponse = zod.array(GetTransactionsResponseItem);
  * @summary Create a deposit request
  */
 export const CreateDepositBody = zod.object({
-  method: zod.enum(["crypto_trc20", "card_visa", "card_mastercard"]),
+  method: zod.enum([
+    "crypto_trc20",
+    "card_visa",
+    "card_mastercard",
+    "whish_money",
+  ]),
   amount: zod.number(),
   address: zod.string().nullish(),
   cardLast4: zod.string().nullish(),
@@ -341,7 +351,12 @@ export const VerifyTxidResponse = zod.object({
  * @summary Create a withdrawal request
  */
 export const CreateWithdrawalBody = zod.object({
-  method: zod.enum(["crypto_trc20", "card_visa", "card_mastercard"]),
+  method: zod.enum([
+    "crypto_trc20",
+    "card_visa",
+    "card_mastercard",
+    "whish_money",
+  ]),
   amount: zod.number(),
   address: zod.string().nullish(),
   cardLast4: zod.string().nullish(),

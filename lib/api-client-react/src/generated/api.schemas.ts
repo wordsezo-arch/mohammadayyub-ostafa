@@ -169,6 +169,7 @@ export const TransactionMethod = {
   crypto_trc20: "crypto_trc20",
   card_visa: "card_visa",
   card_mastercard: "card_mastercard",
+  whish_money: "whish_money",
 } as const;
 
 export type TransactionStatus =
@@ -204,6 +205,7 @@ export const DepositRequestMethod = {
   crypto_trc20: "crypto_trc20",
   card_visa: "card_visa",
   card_mastercard: "card_mastercard",
+  whish_money: "whish_money",
 } as const;
 
 export interface DepositRequest {
@@ -231,6 +233,7 @@ export const WithdrawRequestMethod = {
   crypto_trc20: "crypto_trc20",
   card_visa: "card_visa",
   card_mastercard: "card_mastercard",
+  whish_money: "whish_money",
 } as const;
 
 export interface WithdrawRequest {

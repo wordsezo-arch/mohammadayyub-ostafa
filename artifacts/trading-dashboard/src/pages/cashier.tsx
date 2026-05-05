@@ -3,7 +3,8 @@ import {
   Copy, CheckCheck, Wallet, CreditCard, Bitcoin,
   ArrowDownCircle, ArrowUpCircle, Clock, CheckCircle, XCircle,
   AlertCircle, Upload, ImageIcon, X, Info, Shield, Lock,
-  ExternalLink, Search, Loader2, BadgeCheck, ShieldCheck,
+  ExternalLink, Search, Loader2, BadgeCheck, ShieldCheck, Smartphone,
+  MapPin, PhoneCall,
 } from "lucide-react";
 import {
   useGetTransactions, getGetTransactionsQueryKey,
@@ -18,7 +19,7 @@ const TX_FEE    = 1.00;
 const MIN_DEPOSIT  = 10;
 const MIN_WITHDRAW = 10;
 
-type Tab = "deposit" | "withdraw" | "history";
+type Tab = "deposit" | "whish" | "withdraw" | "history";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -49,6 +50,12 @@ function TxidVerifiedBadge({ status }: { status: string | null }) {
 function MethodLabel({ method }: { method: string }) {
   if (method === "crypto_trc20") return <span className="flex items-center gap-1"><Bitcoin className="h-3 w-3 text-yellow-400" />USDT TRC20</span>;
   if (method === "card_visa")    return <span className="flex items-center gap-1"><CreditCard className="h-3 w-3" />Visa</span>;
+  if (method === "whish_money")  return (
+    <span className="inline-flex items-center gap-1 font-bold text-[10px] px-2 py-0.5 rounded-full"
+      style={{ background: "linear-gradient(90deg,#00b06b22,#f7941d22)", color: "#00b06b", border: "1px solid #00b06b55" }}>
+      <span style={{ color: "#f7941d" }}>●</span>Whish Money
+    </span>
+  );
   return <span className="flex items-center gap-1"><CreditCard className="h-3 w-3" />Mastercard</span>;
 }
 
@@ -632,6 +639,256 @@ function HistoryTab() {
   );
 }
 
+// ── Whish Money constants ─────────────────────────────────────────────────────
+const WHISH_PHONE       = "+961 76 123 456";   // ← replace with real account
+const WHISH_ACCOUNT_NAME = "TradePro Lebanon";
+
+// ── Whish Money Deposit Tab ───────────────────────────────────────────────────
+function WhishDepositTab() {
+  const [amount,     setAmount]     = useState("");
+  const [reference,  setReference]  = useState("");
+  const [screenshot, setScreenshot] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted,  setSubmitted]  = useState(false);
+  const { toast } = useToast();
+  const qc = useQueryClient();
+
+  const parsedAmount  = parseFloat(amount) || 0;
+  const isValidAmount = parsedAmount >= MIN_DEPOSIT;
+
+  const handleSubmit = async () => {
+    if (!isValidAmount) {
+      toast({ title: "Invalid amount", description: `Min $${MIN_DEPOSIT}.`, variant: "destructive" }); return;
+    }
+    if (!reference.trim()) {
+      toast({ title: "Reference required", description: "Enter the Whish Transfer Number from your app.", variant: "destructive" }); return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/transactions/deposit", {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          method:       "whish_money",
+          amount:       parsedAmount,
+          txid:         reference.trim(),
+          screenshotUrl: screenshot,
+          note:         `Whish Money deposit — Reference: ${reference.trim()}`,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Failed");
+      toast({
+        title: "Whish Deposit Submitted ⏳",
+        description: `$${parsedAmount.toFixed(2)} is processing. Admin will review and credit $${(parsedAmount - TX_FEE).toFixed(2)} to your balance within 1–4 hours.`,
+      });
+      qc.invalidateQueries({ queryKey: getGetTransactionsQueryKey() });
+      setSubmitted(true);
+      setAmount(""); setReference(""); setScreenshot(null);
+    } catch (e: unknown) {
+      toast({ title: "Error", description: (e as Error).message, variant: "destructive" });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* ── Whish Money Header Banner ── */}
+      <div className="rounded-xl overflow-hidden border"
+        style={{ borderColor: "#00b06b44", background: "linear-gradient(135deg, #00b06b0d 0%, #f7941d0d 100%)" }}>
+        <div className="flex items-center justify-between px-5 py-4">
+          <div className="flex items-center gap-3">
+            {/* Whish "W" logo */}
+            <div className="h-12 w-12 rounded-full flex items-center justify-center font-black text-2xl shadow-lg flex-shrink-0"
+              style={{ background: "linear-gradient(135deg, #00b06b, #f7941d)", color: "#fff" }}>
+              W
+            </div>
+            <div>
+              <div className="text-lg font-black tracking-tight" style={{ color: "#00b06b" }}>
+                Whish <span style={{ color: "#f7941d" }}>Money</span>
+              </div>
+              <div className="text-xs text-muted-foreground">Lebanon's #1 digital wallet · Instant local transfers</div>
+            </div>
+          </div>
+          {/* Verified Merchant badge */}
+          <div className="flex flex-col items-end gap-1">
+            <div className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold"
+              style={{ background: "#00b06b18", border: "1px solid #00b06b66", color: "#00b06b" }}>
+              <BadgeCheck className="h-3.5 w-3.5" />
+              Verified Merchant
+            </div>
+            <div className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
+              <MapPin className="h-3 w-3" style={{ color: "#f7941d" }} />Lebanon · Local Trust
+            </div>
+          </div>
+        </div>
+
+        {/* Account info strip */}
+        <div className="px-5 py-3 border-t flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6"
+          style={{ borderColor: "#00b06b22", background: "#00b06b08" }}>
+          <div className="flex items-center gap-2">
+            <PhoneCall className="h-3.5 w-3.5 flex-shrink-0" style={{ color: "#00b06b" }} />
+            <span className="text-xs text-muted-foreground">Send to:</span>
+            <code className="text-sm font-bold font-mono text-foreground">{WHISH_PHONE}</code>
+            <CopyButton value={WHISH_PHONE} />
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">Account:</span>
+            <span className="text-xs font-semibold text-foreground">{WHISH_ACCOUNT_NAME}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Trust badges ── */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {[
+          { icon: <Shield className="h-4 w-4" style={{ color: "#00b06b" }} />,    label: "Admin Reviewed",  sub: "Manual verification" },
+          { icon: <Lock className="h-4 w-4" style={{ color: "#00b06b" }} />,      label: "Secure Channel",  sub: "Encrypted transfer" },
+          { icon: <Smartphone className="h-4 w-4" style={{ color: "#f7941d" }} />,label: "Whish App/Agent", sub: "No extra app needed" },
+          { icon: <BadgeCheck className="h-4 w-4" style={{ color: "#f7941d" }} />,label: "1–4 Hr Credit",   sub: "After admin approval" },
+        ].map(b => (
+          <div key={b.label} className="flex flex-col items-center gap-1 rounded-md border px-2 py-2.5 text-center"
+            style={{ borderColor: "#00b06b22", background: "#00b06b08" }}>
+            {b.icon}
+            <span className="text-[10px] font-bold text-foreground leading-tight">{b.label}</span>
+            <span className="text-[9px] text-muted-foreground leading-tight">{b.sub}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* ── Step-by-step guide ── */}
+      <div className="rounded-lg border overflow-hidden"
+        style={{ borderColor: "#00b06b33" }}>
+        <div className="px-4 py-3 text-xs font-bold uppercase tracking-wider flex items-center gap-2"
+          style={{ background: "linear-gradient(90deg,#00b06b18,#f7941d18)", color: "#00b06b" }}>
+          <Info className="h-3.5 w-3.5" />How to deposit via Whish
+        </div>
+        <div className="divide-y" style={{ borderColor: "#00b06b22" }}>
+          {[
+            {
+              n: "1", color: "#00b06b",
+              title: "Open Whish App or visit any Whish Agent",
+              desc:  "The Whish app is available on iOS & Android, or use any local Whish agent near you.",
+            },
+            {
+              n: "2", color: "#f7941d",
+              title: `Transfer the exact amount to ${WHISH_PHONE}`,
+              desc:  `Send to account "${WHISH_ACCOUNT_NAME}" — ensure the number and name match exactly.`,
+            },
+            {
+              n: "3", color: "#00b06b",
+              title: "Copy the Transfer Reference Number",
+              desc:  "After the transfer succeeds, copy the unique Transfer/Reference ID shown in your Whish app.",
+            },
+            {
+              n: "4", color: "#f7941d",
+              title: "Enter details below and submit",
+              desc:  "Fill in the amount and paste your reference number. Your deposit will be reviewed and credited within 1–4 hours.",
+            },
+          ].map(step => (
+            <div key={step.n} className="flex gap-3 px-4 py-3" style={{ background: "#00b06b04" }}>
+              <div className="h-6 w-6 rounded-full flex items-center justify-center text-xs font-black flex-shrink-0 mt-0.5 text-white"
+                style={{ background: step.color }}>
+                {step.n}
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-foreground">{step.title}</p>
+                <p className="text-[11px] text-muted-foreground mt-0.5">{step.desc}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ── Deposit Form ── */}
+      <div className="rounded-lg border bg-card p-5 space-y-4"
+        style={{ borderColor: "#00b06b33" }}>
+        <div className="text-sm font-semibold flex items-center gap-2">
+          <div className="h-5 w-5 rounded-full flex items-center justify-center text-xs font-black text-white"
+            style={{ background: "linear-gradient(135deg,#00b06b,#f7941d)" }}>W</div>
+          Whish Money Deposit Form
+        </div>
+
+        {/* Amount */}
+        <div>
+          <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider">Amount Sent (USD)</label>
+          <input
+            type="text" inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
+            placeholder={`Min. ${MIN_DEPOSIT}`}
+            className="mt-1.5 w-full h-10 rounded-md border border-border bg-muted/50 px-3 font-mono text-sm focus:outline-none transition-colors"
+          />
+          <div className="flex gap-1.5 mt-2 flex-wrap">
+            {[10, 20, 50, 100, 200, 500].map(q => (
+              <button key={q} onClick={() => setAmount(String(q))}
+                className="text-xs px-2.5 py-1 rounded border border-border hover:text-foreground transition-colors"
+                style={{ borderColor: "#00b06b33" }}>
+                ${q}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {isValidAmount && <FeeNote type="deposit" amount={parsedAmount} />}
+
+        {/* Reference Number */}
+        <div className="space-y-1.5">
+          <label className="text-xs text-muted-foreground uppercase font-semibold tracking-wider flex items-center gap-1.5">
+            Whish Transfer Reference Number
+            <span className="text-red-400 normal-case font-normal">(required)</span>
+          </label>
+          <input
+            type="text"
+            value={reference}
+            onChange={(e) => setReference(e.target.value)}
+            placeholder="e.g. WH-20240512-XXXXXXX"
+            className="w-full h-10 rounded-md border bg-muted/50 px-3 font-mono text-sm focus:outline-none transition-colors"
+            style={{ borderColor: reference.trim() ? "#00b06b66" : undefined }}
+          />
+          <p className="text-[11px] text-muted-foreground">
+            Find this in your Whish app under <strong>Transaction History</strong> after the transfer completes.
+          </p>
+        </div>
+
+        <ScreenshotPicker value={screenshot} onChange={setScreenshot} />
+
+        {/* Warning */}
+        <div className="rounded-md p-3 text-xs space-y-0.5"
+          style={{ background: "#f7941d08", border: "1px solid #f7941d33", color: "#f7941d99" }}>
+          <p style={{ color: "#f7941d" }} className="font-semibold">⚠ Important:</p>
+          <p>• Transfer the <strong>exact amount</strong> listed above — no rounding</p>
+          <p>• Use the <strong>phone number above</strong> — not an agent code</p>
+          <p>• Incorrect references or wrong amounts will delay your deposit</p>
+        </div>
+
+        {/* Submit */}
+        <button
+          onClick={handleSubmit}
+          disabled={submitting || !isValidAmount || !reference.trim()}
+          className="w-full h-11 rounded-md font-semibold text-sm disabled:opacity-50 transition-colors flex items-center justify-center gap-2 text-white"
+          style={{ background: "linear-gradient(90deg, #00b06b, #f7941d)" }}
+        >
+          {submitting
+            ? <><Loader2 className="h-4 w-4 animate-spin" />Submitting…</>
+            : <>Submit Whish Deposit ⏳</>}
+        </button>
+
+        {submitted && (
+          <div className="rounded-md p-3 flex items-start gap-2 text-xs"
+            style={{ background: "#00b06b10", border: "1px solid #00b06b44", color: "#00b06b" }}>
+            <Clock className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+            <span>
+              <strong>Processing ⏳</strong> — Your deposit is under admin review. You'll receive ${isValidAmount ? (parsedAmount - TX_FEE).toFixed(2) : "0.00"} after the $1 fee once approved (typically 1–4 hours). Check your transaction history for updates.
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ── Page ──────────────────────────────────────────────────────────────────────
 export default function Cashier() {
   const [tab, setTab] = useState<Tab>("deposit");
@@ -647,10 +904,11 @@ export default function Cashier() {
     }
   }, [qc]);
 
-  const TAB_LABELS: { key: Tab; label: string; icon: React.ReactNode }[] = [
-    { key: "deposit",  label: "Deposit",  icon: <ArrowDownCircle className="h-3.5 w-3.5" /> },
-    { key: "withdraw", label: "Withdraw", icon: <ArrowUpCircle className="h-3.5 w-3.5" /> },
-    { key: "history",  label: "History",  icon: <Clock className="h-3.5 w-3.5" /> },
+  const TAB_LABELS: { key: Tab; label: string; icon: React.ReactNode; whish?: boolean }[] = [
+    { key: "deposit",  label: "USDT Crypto", icon: <Bitcoin className="h-3.5 w-3.5" /> },
+    { key: "whish",    label: "Whish Money", icon: <Smartphone className="h-3.5 w-3.5" />, whish: true },
+    { key: "withdraw", label: "Withdraw",    icon: <ArrowUpCircle className="h-3.5 w-3.5" /> },
+    { key: "history",  label: "History",     icon: <Clock className="h-3.5 w-3.5" /> },
   ];
 
   return (
@@ -666,18 +924,28 @@ export default function Cashier() {
       </div>
 
       {/* Tab bar */}
-      <div className="flex gap-1 p-1 bg-muted rounded-lg">
-        {TAB_LABELS.map(({ key, label, icon }) => (
+      <div className="flex gap-1 p-1 bg-muted rounded-lg flex-wrap sm:flex-nowrap">
+        {TAB_LABELS.map(({ key, label, icon, whish }) => (
           <button key={key} onClick={() => setTab(key)}
-            className={`flex-1 py-2 text-sm font-medium rounded-md capitalize transition-colors flex items-center justify-center gap-1.5 ${
-              tab === key ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-            }`}>
-            {icon}{label}
+            className={`flex-1 py-2 text-xs sm:text-sm font-medium rounded-md transition-colors flex items-center justify-center gap-1.5 min-w-0 ${
+              tab === key && !whish ? "bg-card text-foreground shadow-sm"
+              : tab === key && whish ? "shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
+            }`}
+            style={tab === key && whish
+              ? { background: "linear-gradient(90deg,#00b06b22,#f7941d22)", color: "#00b06b", boxShadow: "0 1px 3px #00b06b33" }
+              : whish && tab !== key ? { color: "#00b06b99" }
+              : {}
+            }
+          >
+            {icon}
+            <span className="truncate">{label}</span>
           </button>
         ))}
       </div>
 
       {tab === "deposit"  && <DepositTab />}
+      {tab === "whish"    && <WhishDepositTab />}
       {tab === "withdraw" && <WithdrawTab />}
       {tab === "history"  && <HistoryTab />}
 

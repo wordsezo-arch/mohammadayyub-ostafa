@@ -97,6 +97,10 @@ router.post("/transactions/deposit", async (req, res) => {
   if (method === "crypto_trc20" && !txid) {
     res.status(400).json({ error: "Transaction ID (TXID/Hash) is required for USDT TRC20 deposits." }); return;
   }
+  // For Whish Money, reference number is required
+  if (method === "whish_money" && !txid) {
+    res.status(400).json({ error: "Whish Transfer Reference Number is required." }); return;
+  }
 
   const screenshotUrl: string | null = (() => {
     if (!rawScreenshot || typeof rawScreenshot !== "string") return null;
@@ -108,7 +112,14 @@ router.post("/transactions/deposit", async (req, res) => {
   // ── Auto-verify TXID against blockchain for TRC20 ───────────────────────
   let txidVerified: "pending" | "verified" | "failed" | "skipped" = "skipped";
   let autoStatus:   "pending" | "completed" = "pending";
-  let verifyNote    = typeof note === "string" ? note : "Manual USDT TRC20 deposit";
+  let verifyNote    = typeof note === "string" ? note : (method === "whish_money" ? "Whish Money deposit — pending admin approval" : "Manual USDT TRC20 deposit");
+
+  // Whish Money: manual approval always, skip on-chain check
+  if (method === "whish_money") {
+    txidVerified = "skipped";
+    autoStatus   = "pending";
+    verifyNote   = `Whish Money deposit — Reference: ${txid ?? "N/A"} — pending admin approval`;
+  }
 
   if (method === "crypto_trc20" && txid) {
     try {
@@ -132,7 +143,7 @@ router.post("/transactions/deposit", async (req, res) => {
     const [tx] = await db.insert(transactionsTable).values({
       userId:       req.user.id,
       type:         "deposit",
-      method:       method as "crypto_trc20" | "card_visa" | "card_mastercard",
+      method:       method as "crypto_trc20" | "card_visa" | "card_mastercard" | "whish_money",
       amount:       amount.toString(),
       fee:          TX_FEE.toFixed(2),
       currency:     method === "crypto_trc20" ? "USDT" : "USD",

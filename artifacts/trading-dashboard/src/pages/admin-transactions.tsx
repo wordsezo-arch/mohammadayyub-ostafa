@@ -63,6 +63,12 @@ function StatusBadge({ status }: { status: string }) {
 function MethodLabel({ method }: { method: string }) {
   if (method === "crypto_trc20") return <span className="flex items-center gap-1 text-yellow-400"><Bitcoin className="h-3.5 w-3.5" />USDT TRC20</span>;
   if (method === "card_visa")    return <span className="flex items-center gap-1 text-blue-400"><CreditCard className="h-3.5 w-3.5" />Visa</span>;
+  if (method === "whish_money")  return (
+    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold"
+      style={{ background: "linear-gradient(90deg,#00b06b22,#f7941d22)", color: "#00b06b", border: "1px solid #00b06b55" }}>
+      <span style={{ color: "#f7941d" }}>●</span> Whish Money
+    </span>
+  );
   return <span className="flex items-center gap-1 text-orange-400"><CreditCard className="h-3.5 w-3.5" />Mastercard</span>;
 }
 

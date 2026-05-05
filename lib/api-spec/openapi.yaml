@@ -625,7 +625,7 @@ components:
           enum: [deposit, withdrawal]
         method:
           type: string
-          enum: [crypto_trc20, card_visa, card_mastercard]
+          enum: [crypto_trc20, card_visa, card_mastercard, whish_money]
         amount:
           type: number
         currency:
@@ -659,7 +659,7 @@ components:
       properties:
         method:
           type: string
-          enum: [crypto_trc20, card_visa, card_mastercard]
+          enum: [crypto_trc20, card_visa, card_mastercard, whish_money]
         amount:
           type: number
         address:
@@ -701,7 +701,7 @@ components:
       properties:
         method:
           type: string
-          enum: [crypto_trc20, card_visa, card_mastercard]
+          enum: [crypto_trc20, card_visa, card_mastercard, whish_money]
         amount:
           type: number
         address:
