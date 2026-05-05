@@ -133,6 +133,11 @@ export interface Trade {
   closedAt?: string | null;
 }
 
+export interface ModifySltpBody {
+  stopLoss?: number | null;
+  takeProfit?: number | null;
+}
+
 export type OpenTradeBodyType =
   (typeof OpenTradeBodyType)[keyof typeof OpenTradeBodyType];
 

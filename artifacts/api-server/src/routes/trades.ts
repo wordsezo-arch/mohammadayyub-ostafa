@@ -144,6 +144,58 @@ router.post("/trades", async (req, res) => {
   }
 });
 
+// ── PATCH /api/trades/:id/sltp — modify Stop Loss / Take Profit ──────────────
+router.patch("/trades/:id/sltp", async (req, res) => {
+  if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
+
+  const id = parseInt(req.params.id ?? "", 10);
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid trade id" }); return; }
+
+  const { stopLoss: rawSL, takeProfit: rawTP } = req.body as Record<string, unknown>;
+  const stopLoss   = rawSL   != null && rawSL   !== "" ? parseFloat(String(rawSL))   : null;
+  const takeProfit = rawTP   != null && rawTP   !== "" ? parseFloat(String(rawTP))   : null;
+
+  if (stopLoss   != null && isNaN(stopLoss))   { res.status(400).json({ error: "Invalid stopLoss value" });   return; }
+  if (takeProfit != null && isNaN(takeProfit)) { res.status(400).json({ error: "Invalid takeProfit value" }); return; }
+
+  try {
+    const [trade] = await db
+      .select()
+      .from(tradesTable)
+      .where(and(eq(tradesTable.id, id), eq(tradesTable.userId, req.user.id)));
+
+    if (!trade)                  { res.status(404).json({ error: "Trade not found" });           return; }
+    if (trade.status !== "open") { res.status(400).json({ error: "Cannot modify a closed trade" }); return; }
+
+    const curPrice = liveBid[trade.symbol] ?? parseFloat(trade.openPrice as string);
+
+    // Direction validation
+    if (stopLoss != null) {
+      if (trade.type === "buy"  && stopLoss >= curPrice) { res.status(400).json({ error: `SL must be below current price (${curPrice.toFixed(priceDp(curPrice))})` }); return; }
+      if (trade.type === "sell" && stopLoss <= curPrice) { res.status(400).json({ error: `SL must be above current price (${curPrice.toFixed(priceDp(curPrice))})` }); return; }
+    }
+    if (takeProfit != null) {
+      if (trade.type === "buy"  && takeProfit <= curPrice) { res.status(400).json({ error: `TP must be above current price (${curPrice.toFixed(priceDp(curPrice))})` }); return; }
+      if (trade.type === "sell" && takeProfit >= curPrice) { res.status(400).json({ error: `TP must be below current price (${curPrice.toFixed(priceDp(curPrice))})` }); return; }
+    }
+
+    const [updated] = await db
+      .update(tradesTable)
+      .set({
+        stopLoss:   stopLoss   != null ? stopLoss.toString()   : null,
+        takeProfit: takeProfit != null ? takeProfit.toString() : null,
+      })
+      .where(eq(tradesTable.id, id))
+      .returning();
+
+    req.log.info({ tradeId: id, stopLoss, takeProfit, userId: req.user.id }, "SL/TP modified");
+    res.json(formatTrade(updated));
+  } catch (err) {
+    req.log.error({ err }, "Error modifying SL/TP");
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
 router.post("/trades/:id/close", async (req, res) => {
   if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
   const params = CloseTradeParams.safeParse(req.params);

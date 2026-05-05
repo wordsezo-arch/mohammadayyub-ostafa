@@ -27,6 +27,7 @@ import type {
   LogoutSuccess,
   MobileTokenExchangeRequest,
   MobileTokenExchangeSuccess,
+  ModifySltpBody,
   OpenTradeBody,
   SymbolPrice,
   Trade,
@@ -1102,6 +1103,93 @@ export const useOpenTrade = <
   TContext
 > => {
   return useMutation(getOpenTradeMutationOptions(options));
+};
+
+/**
+ * @summary Modify Stop Loss and/or Take Profit of an open trade
+ */
+export const getModifyTradeSLTPUrl = (id: number) => {
+  return `/api/trades/${id}/sltp`;
+};
+
+export const modifyTradeSLTP = async (
+  id: number,
+  modifySltpBody: ModifySltpBody,
+  options?: RequestInit,
+): Promise<Trade> => {
+  return customFetch<Trade>(getModifyTradeSLTPUrl(id), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(modifySltpBody),
+  });
+};
+
+export const getModifyTradeSLTPMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof modifyTradeSLTP>>,
+    TError,
+    { id: number; data: BodyType<ModifySltpBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof modifyTradeSLTP>>,
+  TError,
+  { id: number; data: BodyType<ModifySltpBody> },
+  TContext
+> => {
+  const mutationKey = ["modifyTradeSLTP"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof modifyTradeSLTP>>,
+    { id: number; data: BodyType<ModifySltpBody> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return modifyTradeSLTP(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ModifyTradeSLTPMutationResult = NonNullable<
+  Awaited<ReturnType<typeof modifyTradeSLTP>>
+>;
+export type ModifyTradeSLTPMutationBody = BodyType<ModifySltpBody>;
+export type ModifyTradeSLTPMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Modify Stop Loss and/or Take Profit of an open trade
+ */
+export const useModifyTradeSLTP = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof modifyTradeSLTP>>,
+    TError,
+    { id: number; data: BodyType<ModifySltpBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof modifyTradeSLTP>>,
+  TError,
+  { id: number; data: BodyType<ModifySltpBody> },
+  TContext
+> => {
+  return useMutation(getModifyTradeSLTPMutationOptions(options));
 };
 
 /**

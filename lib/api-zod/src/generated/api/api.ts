@@ -192,6 +192,36 @@ export const OpenTradeBody = zod.object({
 });
 
 /**
+ * @summary Modify Stop Loss and/or Take Profit of an open trade
+ */
+export const ModifyTradeSLTPParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const ModifyTradeSLTPBody = zod.object({
+  stopLoss: zod.number().nullish(),
+  takeProfit: zod.number().nullish(),
+});
+
+export const ModifyTradeSLTPResponse = zod.object({
+  id: zod.number(),
+  symbol: zod.string(),
+  type: zod.enum(["buy", "sell"]),
+  lots: zod.number(),
+  openPrice: zod.number(),
+  closePrice: zod.number().nullish(),
+  currentPrice: zod.number().nullish(),
+  stopLoss: zod.number().nullish(),
+  takeProfit: zod.number().nullish(),
+  pnl: zod.number(),
+  swap: zod.number(),
+  commission: zod.number(),
+  status: zod.enum(["open", "closed"]),
+  openedAt: zod.string(),
+  closedAt: zod.string().nullish(),
+});
+
+/**
  * @summary Close an open trade
  */
 export const CloseTradeParams = zod.object({

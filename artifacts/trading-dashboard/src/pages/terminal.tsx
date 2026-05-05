@@ -3,10 +3,12 @@ import {
   useGetTrades, getGetTradesQueryKey,
   useOpenTrade, useCloseTrade,
   useGetWallet, getGetWalletQueryKey,
+  useModifyTradeSLTP,
+  type Trade,
 } from "@workspace/api-client-react";
 import { useTradingContext } from "@/contexts/trading-context";
 import { TradingViewChart, type PositionLine } from "@/components/tradingview-chart";
-import { ArrowUp, ArrowDown, Minus, X, Wifi, WifiOff, Trash2 } from "lucide-react";
+import { ArrowUp, ArrowDown, Minus, X, Wifi, WifiOff, Trash2, Pencil } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -23,6 +25,13 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
 
 /** Decimal places for a given price level */
 const dp  = (price: number) => (price > 100 ? 2 : 5);
@@ -200,8 +209,43 @@ export default function Terminal() {
     query: { queryKey: getGetWalletQueryKey(), refetchInterval: 5000 },
   });
 
-  const openTrade  = useOpenTrade();
-  const closeTrade = useCloseTrade();
+  const openTrade    = useOpenTrade();
+  const closeTrade   = useCloseTrade();
+  const modifySltp   = useModifyTradeSLTP();
+
+  // ── Edit SL/TP modal state ────────────────────────────────────────────────
+  const [editTrade, setEditTrade] = useState<Trade | null>(null);
+  const [editSl,    setEditSl]    = useState("");
+  const [editTp,    setEditTp]    = useState("");
+
+  const openEditModal = (trade: Trade) => {
+    setEditTrade(trade);
+    setEditSl(trade.stopLoss  != null ? String(trade.stopLoss)   : "");
+    setEditTp(trade.takeProfit != null ? String(trade.takeProfit) : "");
+  };
+
+  const handleModifySltp = () => {
+    if (!editTrade) return;
+    const body: { stopLoss?: number | null; takeProfit?: number | null } = {
+      stopLoss:   editSl.trim() !== "" ? parseFloat(editSl)   : null,
+      takeProfit: editTp.trim() !== "" ? parseFloat(editTp)   : null,
+    };
+    modifySltp.mutate(
+      { id: editTrade.id, data: body },
+      {
+        onSuccess: () => {
+          toast({ description: "SL/TP updated successfully." });
+          setEditTrade(null);
+          queryClient.invalidateQueries({ queryKey: getGetTradesQueryKey() });
+        },
+        onError: (err: unknown) => {
+          const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error
+            ?? "Failed to update SL/TP.";
+          toast({ variant: "destructive", description: msg });
+        },
+      }
+    );
+  };
 
   /** Parse, round to 2 dp, and clamp to the allowed range [0.01 – 100] */
   const parseLots = (v: string) => Math.min(100, Math.max(0.01, +parseFloat(v || "0").toFixed(2)));
@@ -375,6 +419,7 @@ export default function Terminal() {
   }, [trades, activeSymbol]);
 
   return (
+    <>
     <div className="flex flex-col lg:flex-row h-full">
 
       {/* ── Watchlist Sidebar ─────────────────────────────────────────────── */}
@@ -862,14 +907,24 @@ export default function Terminal() {
                           {fmtPnl(livePnl)}
                         </td>
                         <td className="px-4 py-2.5 text-right">
-                          <button
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-destructive/10 text-destructive border border-destructive/30 text-[11px] font-semibold hover:bg-destructive/20 disabled:opacity-40 transition-colors"
-                            onClick={() => handleCloseTrade(trade.id)}
-                            disabled={closeTrade.isPending}
-                          >
-                            <X className="h-3 w-3" />
-                            Close
-                          </button>
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-blue-500/10 text-blue-400 border border-blue-500/30 text-[11px] font-semibold hover:bg-blue-500/20 disabled:opacity-40 transition-colors"
+                              onClick={() => openEditModal(trade)}
+                              title="Modify SL/TP"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              Edit
+                            </button>
+                            <button
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-destructive/10 text-destructive border border-destructive/30 text-[11px] font-semibold hover:bg-destructive/20 disabled:opacity-40 transition-colors"
+                              onClick={() => handleCloseTrade(trade.id)}
+                              disabled={closeTrade.isPending}
+                            >
+                              <X className="h-3 w-3" />
+                              Close
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -882,5 +937,81 @@ export default function Terminal() {
 
       </div>
     </div>
+
+    {/* ── Edit SL/TP Dialog ─────────────────────────────────────────────── */}
+    <Dialog open={editTrade != null} onOpenChange={(open) => { if (!open) setEditTrade(null); }}>
+      <DialogContent className="bg-[#0f1117] border border-white/10 text-white sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle className="text-base font-semibold">
+            Modify SL / TP
+            {editTrade && (
+              <span className={`ml-2 text-xs font-medium px-1.5 py-0.5 rounded ${
+                editTrade.type === "buy"
+                  ? "bg-emerald-500/15 text-emerald-400"
+                  : "bg-red-500/15 text-red-400"
+              }`}>
+                {editTrade.type.toUpperCase()} {editTrade.symbol} × {editTrade.lots}
+              </span>
+            )}
+          </DialogTitle>
+        </DialogHeader>
+
+        <div className="space-y-4 py-2">
+          {editTrade && (
+            <p className="text-[11px] text-white/40">
+              Open price:&nbsp;
+              <span className="text-white/70 font-mono">{editTrade.openPrice}</span>
+              &nbsp;·&nbsp;
+              {editTrade.type === "buy"
+                ? "SL below open · TP above open"
+                : "SL above open · TP below open"}
+            </p>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label className="text-[11px] text-white/60">Stop Loss</Label>
+              <Input
+                type="number"
+                step="any"
+                placeholder="None"
+                value={editSl}
+                onChange={(e) => setEditSl(e.target.value)}
+                className="bg-white/5 border-white/10 text-white text-sm h-9"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-[11px] text-white/60">Take Profit</Label>
+              <Input
+                type="number"
+                step="any"
+                placeholder="None"
+                value={editTp}
+                onChange={(e) => setEditTp(e.target.value)}
+                className="bg-white/5 border-white/10 text-white text-sm h-9"
+              />
+            </div>
+          </div>
+          <p className="text-[10px] text-white/30">Leave a field empty to remove that level.</p>
+        </div>
+
+        <DialogFooter className="gap-2 sm:gap-2">
+          <button
+            className="flex-1 px-3 py-2 rounded-md border border-white/10 text-white/60 text-sm hover:bg-white/5 transition-colors"
+            onClick={() => setEditTrade(null)}
+          >
+            Cancel
+          </button>
+          <button
+            className="flex-1 px-3 py-2 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold disabled:opacity-50 transition-colors"
+            onClick={handleModifySltp}
+            disabled={modifySltp.isPending}
+          >
+            {modifySltp.isPending ? "Saving…" : "Save"}
+          </button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }

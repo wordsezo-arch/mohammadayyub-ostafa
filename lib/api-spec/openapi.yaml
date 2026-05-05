@@ -225,6 +225,31 @@ paths:
               schema:
                 $ref: "#/components/schemas/Trade"
 
+  /trades/{id}/sltp:
+    patch:
+      operationId: modifyTradeSLTP
+      tags: [trades]
+      summary: Modify Stop Loss and/or Take Profit of an open trade
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModifySltpBody"
+      responses:
+        "200":
+          description: Trade updated with new SL/TP
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Trade"
+
   /trades/{id}/close:
     post:
       operationId: closeTrade
@@ -536,6 +561,16 @@ components:
           type: string
           nullable: true
       required: [id, symbol, type, lots, openPrice, pnl, swap, commission, status, openedAt]
+
+    ModifySltpBody:
+      type: object
+      properties:
+        stopLoss:
+          type: number
+          nullable: true
+        takeProfit:
+          type: number
+          nullable: true
 
     OpenTradeBody:
       type: object
