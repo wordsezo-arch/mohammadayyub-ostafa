@@ -8,6 +8,7 @@ import { SYMBOLS_CONFIG, BASE, liveBid, liveAsk, priceDp, priceSpread } from "./
 import { startLivePriceFeed, onPriceUpdated } from "./lib/priceFeed";
 import { loadSettings } from "./lib/settings";
 import { startStopOutLoop } from "./lib/stopout";
+import { startSLTPEngine }  from "./lib/sltpEngine";
 
 const rawPort = process.env["PORT"];
 if (!rawPort) throw new Error("PORT environment variable is required but was not provided.");
@@ -38,6 +39,9 @@ void loadSettings();
 
 // ── Margin stop-out engine ────────────────────────────────────────────────────
 startStopOutLoop();
+
+// ── SL/TP execution engine ────────────────────────────────────────────────────
+startSLTPEngine();
 
 // ── Live price feed ───────────────────────────────────────────────────────────
 startLivePriceFeed();

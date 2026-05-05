@@ -10,6 +10,38 @@ const router = Router();
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+/**
+ * Validate SL/TP direction against the current market price.
+ * Returns a human-readable error string, or null if values are valid.
+ *
+ * Rules:
+ *   BUY  → SL must be BELOW current price, TP must be ABOVE current price
+ *   SELL → SL must be ABOVE current price, TP must be BELOW current price
+ */
+function validateSLTP(
+  type: "buy" | "sell",
+  curPrice: number,
+  stopLoss?: number | null,
+  takeProfit?: number | null,
+): string | null {
+  const dp  = priceDp(curPrice);
+  const fmt = curPrice.toFixed(dp);
+
+  if (stopLoss != null) {
+    if (type === "buy"  && stopLoss >= curPrice)
+      return `Invalid SL/TP: Stop Loss must be below current market price (${fmt}).`;
+    if (type === "sell" && stopLoss <= curPrice)
+      return `Invalid SL/TP: Stop Loss must be above current market price (${fmt}).`;
+  }
+  if (takeProfit != null) {
+    if (type === "buy"  && takeProfit <= curPrice)
+      return `Invalid SL/TP: Take Profit must be above current market price (${fmt}).`;
+    if (type === "sell" && takeProfit >= curPrice)
+      return `Invalid SL/TP: Take Profit must be below current market price (${fmt}).`;
+  }
+  return null;
+}
+
 function formatTrade(trade: typeof tradesTable.$inferSelect) {
   const lots        = parseFloat(trade.lots as string);
   const openPrice   = parseFloat(trade.openPrice as string);
@@ -81,6 +113,13 @@ router.post("/trades", async (req, res) => {
     const { symbol, type, lots, stopLoss, takeProfit } = body.data;
     const openPrice  = executionPrice(symbol, type);
     const commission = commissionPerTrade;
+
+    // ── SL/TP direction validation ────────────────────────────────────────────
+    // Use the current mid-price (liveBid) as the reference — this is the same
+    // price the client displays and what the execution engine monitors.
+    const curBid      = liveBid[symbol] ?? openPrice;
+    const sltpError   = validateSLTP(type, curBid, stopLoss ?? null, takeProfit ?? null);
+    if (sltpError) { res.status(400).json({ error: sltpError }); return; }
 
     // ── Margin & funds guard ──────────────────────────────────────────────────
     // Required margin = (Lots × ContractSize × OpenPrice) / Leverage
@@ -167,17 +206,9 @@ router.patch("/trades/:id/sltp", async (req, res) => {
     if (!trade)                  { res.status(404).json({ error: "Trade not found" });           return; }
     if (trade.status !== "open") { res.status(400).json({ error: "Cannot modify a closed trade" }); return; }
 
-    const curPrice = liveBid[trade.symbol] ?? parseFloat(trade.openPrice as string);
-
-    // Direction validation
-    if (stopLoss != null) {
-      if (trade.type === "buy"  && stopLoss >= curPrice) { res.status(400).json({ error: `SL must be below current price (${curPrice.toFixed(priceDp(curPrice))})` }); return; }
-      if (trade.type === "sell" && stopLoss <= curPrice) { res.status(400).json({ error: `SL must be above current price (${curPrice.toFixed(priceDp(curPrice))})` }); return; }
-    }
-    if (takeProfit != null) {
-      if (trade.type === "buy"  && takeProfit <= curPrice) { res.status(400).json({ error: `TP must be above current price (${curPrice.toFixed(priceDp(curPrice))})` }); return; }
-      if (trade.type === "sell" && takeProfit >= curPrice) { res.status(400).json({ error: `TP must be below current price (${curPrice.toFixed(priceDp(curPrice))})` }); return; }
-    }
+    const curPrice  = liveBid[trade.symbol] ?? parseFloat(trade.openPrice as string);
+    const sltpErr   = validateSLTP(trade.type as "buy" | "sell", curPrice, stopLoss, takeProfit);
+    if (sltpErr) { res.status(400).json({ error: sltpErr }); return; }
 
     const [updated] = await db
       .update(tradesTable)

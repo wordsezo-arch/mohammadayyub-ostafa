@@ -23,8 +23,8 @@ import { logger } from "./logger";
 
 // ── Core price applicator ─────────────────────────────────────────────────────
 
-let _onPriceChange: (() => void) | null = null;
-export function onPriceUpdated(cb: () => void): void { _onPriceChange = cb; }
+const _priceListeners: Array<() => void> = [];
+export function onPriceUpdated(cb: () => void): void { _priceListeners.push(cb); }
 
 function applyPrice(sym: string, rawPrice: number) {
   if (!rawPrice || rawPrice <= 0 || !isFinite(rawPrice)) return;
@@ -34,7 +34,7 @@ function applyPrice(sym: string, rawPrice: number) {
   BASE[sym]    = rawPrice;
   liveBid[sym] = +price.toFixed(dp);
   liveAsk[sym] = liveBid[sym];
-  _onPriceChange?.();
+  for (const cb of _priceListeners) cb();
 }
 
 // ── HTTP helper ───────────────────────────────────────────────────────────────

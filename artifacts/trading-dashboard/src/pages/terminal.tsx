@@ -226,9 +226,37 @@ export default function Terminal() {
 
   const handleModifySltp = () => {
     if (!editTrade) return;
+    const slVal = editSl.trim() !== "" ? parseFloat(editSl) : null;
+    const tpVal = editTp.trim() !== "" ? parseFloat(editTp) : null;
+
+    // ── Client-side SL/TP direction validation ────────────────────────────────
+    const mid = rawBid ?? livePrice?.bid ?? null;
+    if (mid != null) {
+      if (slVal != null) {
+        if (editTrade.type === "buy"  && slVal >= mid) {
+          toast({ title: "Invalid SL/TP", description: `Stop Loss must be below current market price (${fmt(mid)}).`, variant: "destructive" });
+          return;
+        }
+        if (editTrade.type === "sell" && slVal <= mid) {
+          toast({ title: "Invalid SL/TP", description: `Stop Loss must be above current market price (${fmt(mid)}).`, variant: "destructive" });
+          return;
+        }
+      }
+      if (tpVal != null) {
+        if (editTrade.type === "buy"  && tpVal <= mid) {
+          toast({ title: "Invalid SL/TP", description: `Take Profit must be above current market price (${fmt(mid)}).`, variant: "destructive" });
+          return;
+        }
+        if (editTrade.type === "sell" && tpVal >= mid) {
+          toast({ title: "Invalid SL/TP", description: `Take Profit must be below current market price (${fmt(mid)}).`, variant: "destructive" });
+          return;
+        }
+      }
+    }
+
     const body: { stopLoss?: number | null; takeProfit?: number | null } = {
-      stopLoss:   editSl.trim() !== "" ? parseFloat(editSl)   : null,
-      takeProfit: editTp.trim() !== "" ? parseFloat(editTp)   : null,
+      stopLoss:   slVal,
+      takeProfit: tpVal,
     };
     modifySltp.mutate(
       { id: editTrade.id, data: body },
@@ -290,6 +318,31 @@ export default function Terminal() {
     const lotsN = parseLots(lots);
     const slN = sl ? parseFloat(sl) : undefined;
     const tpN = tp ? parseFloat(tp) : undefined;
+
+    // ── Client-side SL/TP direction validation ────────────────────────────────
+    const mid = rawBid ?? livePrice?.bid ?? null;
+    if (mid != null) {
+      if (slN != null) {
+        if (type === "buy"  && slN >= mid) {
+          toast({ title: "Invalid SL/TP", description: `Stop Loss must be below current market price (${fmt(mid)}).`, variant: "destructive" });
+          return;
+        }
+        if (type === "sell" && slN <= mid) {
+          toast({ title: "Invalid SL/TP", description: `Stop Loss must be above current market price (${fmt(mid)}).`, variant: "destructive" });
+          return;
+        }
+      }
+      if (tpN != null) {
+        if (type === "buy"  && tpN <= mid) {
+          toast({ title: "Invalid SL/TP", description: `Take Profit must be above current market price (${fmt(mid)}).`, variant: "destructive" });
+          return;
+        }
+        if (type === "sell" && tpN >= mid) {
+          toast({ title: "Invalid SL/TP", description: `Take Profit must be below current market price (${fmt(mid)}).`, variant: "destructive" });
+          return;
+        }
+      }
+    }
     // Keep the displayed value in sync with what was actually submitted
     setLots(lotsN.toFixed(2));
     openTrade.mutate(
