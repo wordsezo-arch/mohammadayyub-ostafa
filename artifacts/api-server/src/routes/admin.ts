@@ -2,6 +2,7 @@ import { Router } from "express";
 import { db, transactionsTable } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
 import { adminMiddleware } from "../middlewares/adminMiddleware";
+import { priceOffsets, setOffset, SYMBOLS_CONFIG } from "../lib/prices";
 
 const router = Router();
 
@@ -51,7 +52,7 @@ router.get("/admin/transactions", adminMiddleware, async (req, res) => {
 });
 
 router.post("/admin/transactions/:id/approve", adminMiddleware, async (req, res) => {
-  const id = parseInt(req.params.id, 10);
+  const id = parseInt(req.params.id as string, 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid transaction ID" }); return; }
 
   try {
@@ -77,7 +78,7 @@ router.post("/admin/transactions/:id/approve", adminMiddleware, async (req, res)
 });
 
 router.post("/admin/transactions/:id/reject", adminMiddleware, async (req, res) => {
-  const id = parseInt(req.params.id, 10);
+  const id = parseInt(req.params.id as string, 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid transaction ID" }); return; }
 
   try {
@@ -100,6 +101,34 @@ router.post("/admin/transactions/:id/reject", adminMiddleware, async (req, res) 
     req.log.error({ err }, "Admin: error rejecting transaction");
     res.status(500).json({ error: "Internal server error" });
   }
+});
+
+// ── Price Offset API ──────────────────────────────────────────────────────────
+// Returns the current in-memory offset for every known symbol.
+// Resets to 0 on server restart — re-enter in Admin if needed.
+
+router.get("/admin/price-offsets", adminMiddleware, (_req, res) => {
+  const result: Record<string, number> = {};
+  for (const { symbol } of SYMBOLS_CONFIG) {
+    result[symbol] = priceOffsets[symbol] ?? 0;
+  }
+  res.json(result);
+});
+
+router.put("/admin/price-offsets/:symbol", adminMiddleware, (req, res) => {
+  const symbol = (req.params.symbol as string).toUpperCase();
+  const known  = SYMBOLS_CONFIG.some(s => s.symbol === symbol);
+  if (!known) { res.status(400).json({ error: "Unknown symbol" }); return; }
+
+  const { offset } = req.body as { offset?: unknown };
+  if (typeof offset !== "number" || !isFinite(offset)) {
+    res.status(400).json({ error: "offset must be a finite number" });
+    return;
+  }
+
+  setOffset(symbol, offset);
+  req.log.info({ symbol, offset }, "Admin: price offset updated");
+  res.json({ symbol, offset });
 });
 
 export default router;

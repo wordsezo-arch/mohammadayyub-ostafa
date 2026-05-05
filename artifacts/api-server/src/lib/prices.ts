@@ -1,9 +1,10 @@
 /**
  * Canonical live-price store — single mid-price, no spread.
  *
- * liveAsk is kept for structural compatibility but is always set equal to
- * liveBid. Every consumer (WebSocket broadcast, trade execution, P&L
- * calculation) reads the same single number.
+ * priceOffsets lets an admin nudge any symbol's displayed price by a fixed
+ * number of cents/pips to close any residual gap between the chart source
+ * (OANDA:XAUUSD, etc.) and the backend API data source (Stooq spot).
+ * The offset is held in memory and reset on restart — intentionally simple.
  */
 
 export const SYMBOLS_CONFIG = [
@@ -22,18 +23,35 @@ export type SymbolKey = (typeof SYMBOLS_CONFIG)[number]["symbol"];
 /** Static base prices (mean-reversion target, updated by priceFeed.ts) */
 export const BASE: Record<string, number> = {};
 
-/** Live mid-price — the ONE price used everywhere */
+/** Live mid-price — the ONE price used everywhere (offset already applied) */
 export const liveBid: Record<string, number> = {};
 
 /** Always identical to liveBid — kept for structural compatibility */
 export const liveAsk: Record<string, number> = {};
+
+/**
+ * Admin-configurable per-symbol price offset (in the same units as the price).
+ * Positive = nudge displayed price up; negative = nudge down.
+ * Applied inside applyPrice() in priceFeed.ts so every consumer gets it.
+ * Resets to 0 on server restart — re-enter in Admin → Price Offsets if needed.
+ */
+export const priceOffsets: Record<string, number> = {};
+
+/** Set (or clear when offset = 0) a per-symbol price offset. */
+export function setOffset(symbol: string, offset: number): void {
+  if (offset === 0) {
+    delete priceOffsets[symbol];
+  } else {
+    priceOffsets[symbol] = offset;
+  }
+}
 
 // Seed from base prices so routes have a value before the first API poll
 for (const s of SYMBOLS_CONFIG) {
   const dp = s.base > 100 ? 2 : 5;
   BASE[s.symbol]    = s.base;
   liveBid[s.symbol] = +s.base.toFixed(dp);
-  liveAsk[s.symbol] = liveBid[s.symbol]; // no spread
+  liveAsk[s.symbol] = liveBid[s.symbol];
 }
 
 /**

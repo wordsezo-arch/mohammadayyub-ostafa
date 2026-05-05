@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { useAuth } from "@workspace/replit-auth-web";
@@ -6,7 +6,7 @@ import { format } from "date-fns";
 import {
   Activity, ArrowLeft, CheckCircle, XCircle, Clock, AlertCircle,
   Bitcoin, CreditCard, ArrowDownCircle, ArrowUpCircle, RefreshCw,
-  LogOut, ShieldAlert, ImageIcon, Eye,
+  LogOut, ShieldAlert, ImageIcon, Eye, SlidersHorizontal, RotateCcw,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
@@ -80,12 +80,19 @@ function ScreenshotModal({ url, onClose }: { url: string; onClose: () => void })
 
 type FilterStatus = "all" | "pending" | "completed" | "cancelled";
 
+const SYMBOLS = ["XAUUSD", "XAGUSD", "BTCUSD", "ETHUSD", "EURUSD", "GBPUSD", "USDJPY", "US30"] as const;
+
 export default function AdminTransactions() {
   const { logout } = useAuth();
   const { toast } = useToast();
   const qc = useQueryClient();
   const [filter, setFilter] = useState<FilterStatus>("pending");
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+
+  // Per-symbol offset input values (local editing state)
+  const [offsetInputs, setOffsetInputs] = useState<Record<string, string>>(
+    Object.fromEntries(SYMBOLS.map(s => [s, "0"])),
+  );
 
   const { data: check, isLoading: checkLoading } = useQuery<AdminCheck>({
     queryKey: ["admin-check"],
@@ -98,6 +105,40 @@ export default function AdminTransactions() {
     queryFn: () => apiFetch<Tx[]>("/api/admin/transactions"),
     enabled: check?.isAdmin === true,
     refetchInterval: 10000,
+  });
+
+  // Fetch current offsets from server
+  const { data: serverOffsets } = useQuery<Record<string, number>>({
+    queryKey: ["admin-price-offsets"],
+    queryFn: () => apiFetch<Record<string, number>>("/api/admin/price-offsets"),
+    enabled: check?.isAdmin === true,
+    refetchInterval: 30_000,
+  });
+
+  // Sync server offsets → local input state (only on first load / server change)
+  useEffect(() => {
+    if (!serverOffsets) return;
+    setOffsetInputs(prev => {
+      const next = { ...prev };
+      for (const sym of SYMBOLS) {
+        next[sym] = (serverOffsets[sym] ?? 0).toString();
+      }
+      return next;
+    });
+  }, [serverOffsets]);
+
+  const setOffsetMutation = useMutation({
+    mutationFn: ({ symbol, offset }: { symbol: string; offset: number }) =>
+      apiFetch<{ symbol: string; offset: number }>(`/api/admin/price-offsets/${symbol}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ offset }),
+      }),
+    onSuccess: ({ symbol, offset }) => {
+      toast({ title: "Offset saved", description: `${symbol}: ${offset >= 0 ? "+" : ""}${offset}` });
+      qc.invalidateQueries({ queryKey: ["admin-price-offsets"] });
+    },
+    onError: (e: Error) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
   const approveMutation = useMutation({
@@ -336,6 +377,119 @@ export default function AdminTransactions() {
             </div>
           )}
         </div>
+        {/* ── Price Offset Panel ─────────────────────────────────────────── */}
+        <div className="bg-card border border-border rounded-lg overflow-hidden">
+          <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal className="h-4 w-4 text-primary" />
+              <h2 className="font-semibold text-sm">Price Offset</h2>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Nudge the live bid/ask price shown on buttons by a fixed amount to match the chart.
+              <span className="ml-1 text-yellow-400 font-medium">⚠ Resets on server restart.</span>
+            </p>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-xs text-muted-foreground bg-muted/50 border-b border-border">
+                <tr>
+                  <th className="px-4 py-2.5 text-left font-medium">Symbol</th>
+                  <th className="px-4 py-2.5 text-left font-medium">Chart Source</th>
+                  <th className="px-4 py-2.5 text-left font-medium">Current Offset</th>
+                  <th className="px-4 py-2.5 text-left font-medium">Set Offset</th>
+                  <th className="px-4 py-2.5 text-left font-medium">Quick Nudge</th>
+                  <th className="px-4 py-2.5 text-left font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {SYMBOLS.map((sym) => {
+                  const step    = sym === "EURUSD" || sym === "GBPUSD" || sym === "USDJPY" ? 0.0001 : 0.01;
+                  const current = serverOffsets?.[sym] ?? 0;
+                  const inputVal = offsetInputs[sym] ?? "0";
+                  const chart = sym === "XAUUSD" ? "OANDA:XAUUSD"
+                              : sym === "XAGUSD" ? "TVC:SILVER"
+                              : sym === "BTCUSD" ? "BINANCE:BTCUSDT"
+                              : sym === "ETHUSD" ? "BINANCE:ETHUSDT"
+                              : sym === "US30"   ? "CBOT:YM1!"
+                              : `OANDA:${sym}`;
+                  const isSaving = setOffsetMutation.isPending;
+                  const nudge = (delta: number) => {
+                    const next = +((parseFloat(inputVal) || 0) + delta).toFixed(5);
+                    setOffsetInputs(p => ({ ...p, [sym]: next.toString() }));
+                  };
+                  const save = () => {
+                    const v = parseFloat(inputVal);
+                    if (isNaN(v)) return;
+                    setOffsetMutation.mutate({ symbol: sym, offset: v });
+                  };
+                  return (
+                    <tr key={sym} className="hover:bg-muted/20 transition-colors">
+                      <td className="px-4 py-3 font-mono font-bold text-foreground">{sym}</td>
+                      <td className="px-4 py-3 text-xs text-muted-foreground font-mono">{chart}</td>
+                      <td className="px-4 py-3">
+                        <span className={`font-mono text-sm font-semibold ${current === 0 ? "text-muted-foreground" : current > 0 ? "text-emerald-400" : "text-red-400"}`}>
+                          {current >= 0 ? "+" : ""}{current}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <input
+                          type="number"
+                          step={step}
+                          value={inputVal}
+                          onChange={e => setOffsetInputs(p => ({ ...p, [sym]: e.target.value }))}
+                          className="w-28 bg-background border border-border rounded-md px-2 py-1 text-sm font-mono focus:outline-none focus:ring-1 focus:ring-primary"
+                        />
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-1">
+                          {[-1, -0.1, -0.01, +0.01, +0.1, +1].map((d) => (
+                            <button
+                              key={d}
+                              onClick={() => nudge(d)}
+                              className="px-1.5 py-0.5 text-xs font-mono rounded border border-border hover:bg-accent hover:border-primary transition-colors text-muted-foreground hover:text-foreground"
+                            >
+                              {d > 0 ? `+${d}` : d}
+                            </button>
+                          ))}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={save}
+                            disabled={isSaving}
+                            className="flex items-center gap-1 px-3 py-1 rounded-md bg-primary/10 text-primary border border-primary/30 text-xs font-semibold hover:bg-primary hover:text-primary-foreground disabled:opacity-40 transition-colors"
+                          >
+                            <CheckCircle className="h-3 w-3" />Apply
+                          </button>
+                          <button
+                            onClick={() => {
+                              setOffsetInputs(p => ({ ...p, [sym]: "0" }));
+                              setOffsetMutation.mutate({ symbol: sym, offset: 0 });
+                            }}
+                            disabled={isSaving || current === 0}
+                            title="Reset to 0"
+                            className="flex items-center gap-1 px-2 py-1 rounded-md bg-muted border border-border text-xs text-muted-foreground hover:text-foreground disabled:opacity-30 transition-colors"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="px-4 py-3 border-t border-border bg-muted/20 text-xs text-muted-foreground">
+            <strong>How to use:</strong> Open the terminal, note the gap between the chart price and the Sell button price.
+            Enter that difference as the offset for that symbol (e.g. chart shows 4,535 and button shows 4,532 → offset = <code className="font-mono">+3</code>).
+            Click <strong>Apply</strong>. The button price updates instantly without a restart.
+          </div>
+        </div>
+
       </main>
     </div>
   );

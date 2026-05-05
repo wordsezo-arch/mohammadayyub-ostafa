@@ -63,7 +63,7 @@ export interface PositionLine {
  *                        (backend: Yahoo Finance USDJPY=X, ~5 s)
  */
 const TV_SYMBOLS: Record<string, string> = {
-  XAUUSD: "BINANCE:PAXGUSDT",   // exact match: backend also uses Binance PAXG WS
+  XAUUSD: "OANDA:XAUUSD",       // OANDA spot gold — matches backend Stooq XAU/USD
   BTCUSD: "BINANCE:BTCUSDT",
   EURUSD: "OANDA:EURUSD",
   GBPUSD: "OANDA:GBPUSD",
@@ -167,7 +167,8 @@ export function TradingViewChart({
 
   // ── Effect 1: create / recreate the widget on symbol or interval change ──────
   useEffect(() => {
-    const wrapper = wrapperRef.current;
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+    const wrapper = wrapperRef.current!;
     if (!wrapper) return;
 
     // Reset everything so Effect 2 treats the new chart as a fresh start
