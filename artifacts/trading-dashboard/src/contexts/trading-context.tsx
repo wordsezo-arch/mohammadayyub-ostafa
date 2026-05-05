@@ -204,7 +204,7 @@ export function TradingProvider({ children }: { children: ReactNode }) {
   // ── Commission polling: fetch global commission every 30 s ────────────────
   useEffect(() => {
     const fetchCommission = () => {
-      fetch("/api/admin/commission", { credentials: "include" })
+      fetch("/api/market/commission", { credentials: "include" })
         .then(r => r.ok ? r.json() as Promise<{ commissionPerTrade: number }> : Promise.resolve(null))
         .then(data => { if (data) setCommissionPerTrade(data.commissionPerTrade ?? 0); })
         .catch(() => {/* ignore */});

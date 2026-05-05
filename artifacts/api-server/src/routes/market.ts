@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { GetSymbolPriceParams, GetCandlesParams, GetCandlesQueryParams } from "@workspace/api-zod";
-import { SYMBOLS_CONFIG, BASE, liveBid, liveAsk, priceDp } from "../lib/prices";
+import { SYMBOLS_CONFIG, BASE, liveBid, liveAsk, priceDp, commissionPerTrade } from "../lib/prices";
 import { logger } from "../lib/logger";
 
 const router = Router();
@@ -224,6 +224,12 @@ router.get("/market/candles/:symbol", async (req, res) => {
 
   const candles = await getRealCandles(sym, timeframe);
   res.json(candles);
+});
+
+// Public (authenticated) commission endpoint — readable by all logged-in users.
+// The admin-only PUT /admin/commission still controls the value.
+router.get("/market/commission", (_req, res) => {
+  res.json({ commissionPerTrade });
 });
 
 router.get("/market/watchlist", (_req, res) => {
