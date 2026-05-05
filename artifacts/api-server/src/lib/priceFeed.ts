@@ -5,9 +5,14 @@
  * │   Symbols : BTCUSD, ETHUSD via miniTicker stream
  * │   TV chart: BINANCE:BTCUSDT / BINANCE:ETHUSDT  ← exact match
  * │
- * ├─ Stooq CSV (free, no key, ~5 s poll — never rate-limited)
- * │   Symbols : XAUUSD, XAGUSD — gold/silver SPOT price
- * │   TV chart: TVC:GOLD / TVC:SILVER               ← same spot source, <$1 gap
+ * ├─ Stooq CSV (free, no key, ~2 s poll — never rate-limited)
+ * │   Symbols : XAUUSD, XAGUSD — gold/silver SPOT price fallback
+ * │   TV chart: TVC:GOLD / TVC:SILVER               ← same spot source
+ * │
+ * ├─ Binance WS — PAXGUSDT (real-time, ~1 s latency)
+ * │   PAXG is a 1:1 physical-gold token; its USDT price is the live gold
+ * │   spot rate, same underlying as TVC:GOLD, pushed every trade tick.
+ * │   This is the primary XAUUSD source; Stooq runs as a 2 s fallback.
  * │
  * └─ Yahoo Finance v8/chart (free, no key, ~5 s poll)
  *     Symbols : US30, EURUSD, GBPUSD, USDJPY
@@ -140,10 +145,15 @@ type BinanceMiniTicker = { s?: string; c?: string };
 type BinanceEnvelope   = { data?: BinanceMiniTicker };
 
 function connectBinance(): void {
-  const streams = "btcusdt@miniTicker/ethusdt@miniTicker";
+  // PAXGUSDT = Pax Gold — 1 PAXG = 1 troy oz of physical gold.
+  // Its Binance spot price tracks the XAU/USD interbank rate within ~$1,
+  // pushed on every trade tick (~1 s cadence during market hours).
+  // This gives us a real-time XAUUSD feed from the same WS pipe as BTC/ETH.
+  // Stooq CSV (2 s) stays active as a fallback for when Binance lags or gaps.
+  const streams = "btcusdt@miniTicker/ethusdt@miniTicker/paxgusdt@miniTicker";
   const ws      = new WebSocket(`wss://stream.binance.com:9443/stream?streams=${streams}`);
 
-  ws.on("open",  () => logger.info("Binance stream connected (BTC/ETH real-time)"));
+  ws.on("open",  () => logger.info("Binance stream connected (BTC/ETH/PAXG real-time)"));
 
   ws.on("message", (raw) => {
     try {
@@ -151,8 +161,9 @@ function connectBinance(): void {
       const data = msg.data;
       if (!data?.s || !data?.c) return;
       const price = parseFloat(data.c);
-      const sym   = data.s === "BTCUSDT" ? "BTCUSD"
-                  : data.s === "ETHUSDT" ? "ETHUSD"
+      const sym   = data.s === "BTCUSDT"  ? "BTCUSD"
+                  : data.s === "ETHUSDT"  ? "ETHUSD"
+                  : data.s === "PAXGUSDT" ? "XAUUSD"   // gold real-time
                   : null;
       if (sym) applyPrice(sym, price);
     } catch { /* ignore malformed frames */ }
@@ -174,14 +185,15 @@ export function startLivePriceFeed(): void {
   pollYahooStaggered();
 
   // Recurring polls
-  setInterval(() => void pollGoldSilver(),    5_000);
+  // Gold/silver: 2 s Stooq fallback (Binance PAXG WS is the primary source)
+  setInterval(() => void pollGoldSilver(),    2_000);
   setInterval(() => pollYahooStaggered(),     5_000);
 
-  // Real-time BTC / ETH via Binance WebSocket
+  // Real-time BTC / ETH / XAUUSD(PAXG) via Binance WebSocket
   connectBinance();
 
   logger.info(
     "Live price feed started " +
-    "(Stooq 5 s [XAU/XAG] + Yahoo Finance 5 s staggered [US30/Forex] + Binance WS [BTC/ETH])",
+    "(Binance WS [BTC/ETH/XAU via PAXG] + Stooq 2 s [XAU/XAG fallback] + Yahoo Finance 5 s staggered [US30/Forex])",
   );
 }
