@@ -1,19 +1,20 @@
 import { useState, useRef } from "react";
-import { Activity, Eye, EyeOff, Mail, Lock, TrendingUp, Shield, Zap, ArrowLeft, Copy, Check, ExternalLink } from "lucide-react";
-import { useAuth } from "@workspace/replit-auth-web";
+import {
+  Activity, Eye, EyeOff, Mail, Lock,
+  TrendingUp, Shield, Zap, ArrowLeft, Copy, Check, ExternalLink,
+} from "lucide-react";
 
 type Mode = "signin" | "signup" | "forgot";
 
 export default function LoginPage() {
-  const { refreshUser } = useAuth();
-  const [mode, setMode]               = useState<Mode>("signin");
-  const [email, setEmail]             = useState("");
-  const [password, setPassword]       = useState("");
-  const [showPass, setShowPass]       = useState(false);
-  const [isLoading, setIsLoading]     = useState(false);
-  const [error, setError]             = useState<string | null>(null);
-  const [resetLink, setResetLink]     = useState<string | null>(null);
-  const [copied, setCopied]           = useState(false);
+  const [mode, setMode]           = useState<Mode>("signin");
+  const [email, setEmail]         = useState("");
+  const [password, setPassword]   = useState("");
+  const [showPass, setShowPass]   = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError]         = useState<string | null>(null);
+  const [resetLink, setResetLink] = useState<string | null>(null);
+  const [copied, setCopied]       = useState(false);
   const emailRef = useRef<HTMLInputElement>(null);
 
   function switchMode(m: Mode) {
@@ -44,7 +45,6 @@ export default function LoginPage() {
           setError(data.error ?? "Something went wrong.");
           return;
         }
-        // Show the reset link (in production this would be emailed)
         setResetLink(data.resetLink ?? null);
         return;
       }
@@ -61,7 +61,11 @@ export default function LoginPage() {
         setError(data.error ?? "Something went wrong. Please try again.");
         return;
       }
-      await refreshUser();
+
+      // Reload so AuthGuard re-initialises with the new session cookie.
+      // (useAuth is local state per component instance — reload is the
+      //  reliable way to propagate the cookie to the top-level guard.)
+      window.location.reload();
     } catch {
       setError("Network error. Please check your connection.");
     } finally {
@@ -133,7 +137,7 @@ export default function LoginPage() {
 
           <div className="p-6">
 
-            {/* ── Forgot-password: success state ─────────────────────── */}
+            {/* ── Forgot-password: success state ─────────────────────────── */}
             {mode === "forgot" && resetLink && (
               <div className="space-y-4">
                 <p className="text-sm text-muted-foreground">
@@ -154,8 +158,7 @@ export default function LoginPage() {
                     >
                       {copied
                         ? <><Check className="h-3 w-3" /> Copied</>
-                        : <><Copy className="h-3 w-3" /> Copy link</>
-                      }
+                        : <><Copy className="h-3 w-3" /> Copy link</>}
                     </button>
                     <a
                       href={resetLink}
@@ -167,7 +170,8 @@ export default function LoginPage() {
                   </div>
                 </div>
                 <p className="text-xs text-muted-foreground bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
-                  ⏱ This link expires in <span className="font-semibold text-amber-400">1 hour</span> and can only be used once.
+                  ⏱ This link expires in{" "}
+                  <span className="font-semibold text-amber-400">1 hour</span> and can only be used once.
                 </p>
                 <button
                   type="button"
@@ -179,7 +183,7 @@ export default function LoginPage() {
               </div>
             )}
 
-            {/* ── Forgot-password: email form ─────────────────────────── */}
+            {/* ── Forgot-password: email entry form ──────────────────────── */}
             {mode === "forgot" && !resetLink && (
               <form onSubmit={handleSubmit} className="space-y-4" noValidate>
                 <p className="text-xs text-muted-foreground">
@@ -222,20 +226,19 @@ export default function LoginPage() {
                       <span className="h-4 w-4 border-2 border-primary-foreground/40 border-t-primary-foreground rounded-full animate-spin" />
                       Generating link…
                     </>
-                  ) : (
-                    "Send Reset Link"
-                  )}
+                  ) : "Send Reset Link"}
                 </button>
               </form>
             )}
 
-            {/* ── Sign In / Sign Up form ──────────────────────────────── */}
+            {/* ── Sign In / Sign Up form ──────────────────────────────────── */}
             {(mode === "signin" || mode === "signup") && (
               <>
                 {mode === "signup" && (
                   <p className="text-xs text-muted-foreground text-center mb-5 bg-muted/40 rounded-lg px-3 py-2">
                     New account starts with{" "}
-                    <span className="text-foreground font-semibold">$0.00</span> balance — your unique ID is generated automatically.
+                    <span className="text-foreground font-semibold">$0.00</span>{" "}
+                    balance — your unique ID is generated automatically.
                   </p>
                 )}
 
@@ -290,7 +293,7 @@ export default function LoginPage() {
                       </button>
                     </div>
 
-                    {/* Forgot password link — only on sign in */}
+                    {/* Forgot password — sign-in only */}
                     {mode === "signin" && (
                       <div className="flex justify-end">
                         <button
@@ -329,7 +332,7 @@ export default function LoginPage() {
                   </button>
                 </form>
 
-                {/* Switch mode hint */}
+                {/* Switch mode */}
                 <p className="mt-4 text-center text-xs text-muted-foreground">
                   {mode === "signin" ? (
                     <>New here?{" "}
