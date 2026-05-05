@@ -206,8 +206,31 @@ export default function Terminal() {
   /** Parse, round to 2 dp, and clamp to the allowed range [0.01 – 100] */
   const parseLots = (v: string) => Math.min(100, Math.max(0.01, +parseFloat(v || "0").toFixed(2)));
 
-  // True when the user has enough balance to cover at least the commission
-  const hasSufficientFunds = wallet != null && wallet.balance >= commissionPerTrade;
+  // ── Client-side contract size (mirrors server lib/balance.ts) ────────────
+  const clientContractSize = (sym: string): number => {
+    if (sym === "BTCUSD" || sym === "ETHUSD") return 1;
+    if (sym === "XAUUSD" || sym === "XAGUSD") return 10;
+    if (sym === "US30")                       return 1;
+    return 100_000;
+  };
+
+  const CLIENT_LEVERAGE = 100;
+
+  // Required margin for the current lot-size at the live entry price
+  const lotsForMargin  = parseLots(lots);
+  const entryPriceEst  = rawBuyPrice ?? livePrice?.bid ?? 0;
+  const requiredMargin = entryPriceEst > 0
+    ? +((lotsForMargin * clientContractSize(activeSymbol) * entryPriceEst) / CLIENT_LEVERAGE).toFixed(2)
+    : 0;
+
+  // Total cost to open = commission + margin
+  const totalTradeCost = +(commissionPerTrade + requiredMargin).toFixed(2);
+
+  // Free margin from last wallet poll (equity − used margin)
+  const freeMargin = wallet?.freeMargin ?? 0;
+
+  // Funds check: free margin must cover commission + new margin
+  const hasSufficientFunds = wallet != null && freeMargin >= totalTradeCost;
 
   const handleOpenTrade = (type: "buy" | "sell") => {
     // ── Client-side guard (server enforces this too, but fail fast in UI) ──
@@ -518,6 +541,37 @@ export default function Terminal() {
                       </span>
                     </span>
                   </div>
+
+                  {/* Margin row */}
+                  <div className="rounded-md bg-muted/40 border border-border px-3 py-2 text-[11px] space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground">Required Margin <span className="opacity-60">(1:100)</span></span>
+                      <span className="font-mono font-semibold text-foreground">
+                        {requiredMargin > 0 ? `$${requiredMargin.toFixed(2)}` : "—"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground">Free Margin</span>
+                      <span className={`font-mono font-semibold ${freeMargin < totalTradeCost ? "text-destructive" : "text-success"}`}>
+                        ${freeMargin.toFixed(2)}
+                      </span>
+                    </div>
+                    {wallet && wallet.marginLevel > 0 && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Margin Level</span>
+                        <span className={`font-mono font-semibold ${wallet.marginLevel <= 100 ? "text-destructive" : wallet.marginLevel <= 200 ? "text-yellow-400" : "text-success"}`}>
+                          {wallet.marginLevel.toFixed(0)}%
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Insufficient margin warning */}
+                  {wallet != null && !hasSufficientFunds && (
+                    <div className="rounded-md bg-destructive/10 border border-destructive/30 px-3 py-2 text-[11px] text-destructive">
+                      Insufficient funds. Need <span className="font-semibold">${totalTradeCost.toFixed(2)}</span> (margin + commission), free: <span className="font-semibold">${freeMargin.toFixed(2)}</span>. Please deposit.
+                    </div>
+                  )}
                 </div>
               ) : (
                 <Skeleton className="h-16 w-full rounded-lg" />

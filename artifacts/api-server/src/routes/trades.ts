@@ -4,7 +4,7 @@ import { tradesTable } from "@workspace/db";
 import { eq, desc, and } from "drizzle-orm";
 import { OpenTradeBody, CloseTradeParams, GetTradeHistoryQueryParams } from "@workspace/api-zod";
 import { executionPrice, contractSizeFor, liveBid, priceDp, commissionPerTrade } from "../lib/prices";
-import { computeBalance } from "../lib/balance";
+import { computeBalance, LEVERAGE } from "../lib/balance";
 
 const router = Router();
 
@@ -82,14 +82,44 @@ router.post("/trades", async (req, res) => {
     const openPrice  = executionPrice(symbol, type);
     const commission = commissionPerTrade;
 
-    // ── Insufficient-funds guard ──────────────────────────────────────────────
-    // The required cost to open a trade is at minimum the commission fee.
-    // We re-compute balance fresh here so this cannot be bypassed client-side.
+    // ── Margin & funds guard ──────────────────────────────────────────────────
+    // Required margin = (Lots × ContractSize × OpenPrice) / Leverage
+    // Free margin     = Equity − UsedMargin (existing open trades)
+    // Check: freeMargin ≥ newMargin + commission
+    const newMargin = (lots * contractSizeFor(symbol) * openPrice) / LEVERAGE;
+
     const { balance } = await computeBalance(req.user.id);
-    const required = commission; // commission is the minimum cost per trade
-    if (balance < required) {
-      req.log.warn({ userId: req.user.id, balance, required }, "Trade blocked: insufficient funds");
-      res.status(400).json({ error: "Insufficient funds. Please deposit money to open this position." });
+
+    // Compute equity & used margin from existing open positions
+    const existingOpen = await db
+      .select()
+      .from(tradesTable)
+      .where(and(eq(tradesTable.status, "open"), eq(tradesTable.userId, req.user.id)));
+
+    let existingFloating = 0;
+    let usedMargin       = 0;
+    for (const t of existingOpen) {
+      const tLots  = parseFloat(t.lots      as string);
+      const tOpen  = parseFloat(t.openPrice as string);
+      const tCs    = contractSizeFor(t.symbol);
+      const tCur   = liveBid[t.symbol] ?? tOpen;
+      const diff   = t.type === "buy" ? tCur - tOpen : tOpen - tCur;
+      existingFloating += diff * tLots * tCs;
+      usedMargin       += (tLots * tCs * tOpen) / LEVERAGE;
+    }
+
+    const equity     = balance + existingFloating;
+    const freeMargin = equity - usedMargin;
+    const totalCost  = commission + newMargin;
+
+    if (freeMargin < totalCost) {
+      req.log.warn(
+        { userId: req.user.id, freeMargin: +freeMargin.toFixed(2), newMargin: +newMargin.toFixed(2), commission, totalCost: +totalCost.toFixed(2) },
+        "Trade blocked: insufficient margin",
+      );
+      res.status(400).json({
+        error: `Insufficient funds. Required: $${totalCost.toFixed(2)} (margin $${newMargin.toFixed(2)} + commission $${commission.toFixed(2)}), free margin: $${freeMargin.toFixed(2)}.`,
+      });
       return;
     }
 

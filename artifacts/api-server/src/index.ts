@@ -7,6 +7,7 @@ import { getStripeSync } from "./stripeClient";
 import { SYMBOLS_CONFIG, BASE, liveBid, liveAsk, priceDp, priceSpread } from "./lib/prices";
 import { startLivePriceFeed, onPriceUpdated } from "./lib/priceFeed";
 import { loadSettings } from "./lib/settings";
+import { startStopOutLoop } from "./lib/stopout";
 
 const rawPort = process.env["PORT"];
 if (!rawPort) throw new Error("PORT environment variable is required but was not provided.");
@@ -34,6 +35,9 @@ const server = http.createServer(app);
 
 // ── Load persisted admin settings (commission, spreads, offsets) ──────────────
 void loadSettings();
+
+// ── Margin stop-out engine ────────────────────────────────────────────────────
+startStopOutLoop();
 
 // ── Live price feed ───────────────────────────────────────────────────────────
 startLivePriceFeed();

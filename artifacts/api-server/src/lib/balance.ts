@@ -14,7 +14,9 @@ import { db, tradesTable, transactionsTable } from "@workspace/db";
 import { eq, and, isNull } from "drizzle-orm";
 
 export const INITIAL_BALANCE = 0.00;
-export const TX_FEE = 1.00;
+export const TX_FEE         = 1.00;
+export const LEVERAGE       = 100;   // 1:100
+export const STOP_OUT_LEVEL = 50;    // close all positions when margin level ≤ 50 %
 
 export function contractSize(symbol: string): number {
   if (symbol === "BTCUSD" || symbol === "ETHUSD") return 1;

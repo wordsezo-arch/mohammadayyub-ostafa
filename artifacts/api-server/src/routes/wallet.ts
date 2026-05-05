@@ -1,12 +1,11 @@
 import { Router } from "express";
 import { db, tradesTable } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
-import { computeBalance } from "../lib/balance";
+import { computeBalance, LEVERAGE, STOP_OUT_LEVEL } from "../lib/balance";
 import { contractSizeFor, liveBid } from "../lib/prices";
 
 const router = Router();
 
-const LEVERAGE = "1:500";
 const ACCOUNT_NUMBER = "8472931";
 
 router.get("/wallet", async (req, res) => {
@@ -26,7 +25,8 @@ router.get("/wallet", async (req, res) => {
       const curPrice  = liveBid[t.symbol] ?? openPrice;
       const priceDiff = t.type === "buy" ? curPrice - openPrice : openPrice - curPrice;
       floatingPnl    += priceDiff * lots * cs;
-      margin         += (lots * cs * openPrice) / 500;
+      // Margin = (Lots × ContractSize × OpenPrice) / Leverage
+      margin         += (lots * cs * openPrice) / LEVERAGE;
     }
 
     const { balance } = await computeBalance(req.user.id);
@@ -44,7 +44,8 @@ router.get("/wallet", async (req, res) => {
       floatingPnl:   +floatingPnl.toFixed(2),
       currency:      "USD",
       accountNumber: ACCOUNT_NUMBER,
-      leverage:      LEVERAGE,
+      leverage:      `1:${LEVERAGE}`,
+      stopOutLevel:  STOP_OUT_LEVEL,
     });
   } catch (err) {
     req.log.error({ err }, "Error fetching wallet");
