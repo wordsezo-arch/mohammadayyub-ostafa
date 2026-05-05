@@ -36,7 +36,7 @@ export const liveAsk: Record<string, number> = {};
  * Default values here are permanent (survive restarts); admin panel can override.
  */
 export const priceOffsets: Record<string, number> = {
-  XAUUSD: -11.67,  // permanent sync offset: buttons match OANDA:XAUUSD chart
+  XAUUSD: -7.07,  // permanent sync offset: buttons match OANDA:XAUUSD chart
 };
 
 /** Set (or clear when offset = 0) a per-symbol price offset. */
