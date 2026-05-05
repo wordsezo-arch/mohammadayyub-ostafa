@@ -27,6 +27,52 @@ import {
 const dp  = (price: number) => (price > 100 ? 2 : 5);
 const fmt = (price: number) => price.toFixed(dp(price));
 
+/**
+ * Smooth animated number — counts from its previous value to `target`
+ * over `durationMs` ms using a cubic ease-out curve.  Returns `null`
+ * until the first valid target is received.
+ */
+function useAnimatedNumber(target: number | null, precision: number, durationMs = 300): number | null {
+  const [display, setDisplay]   = useState<number | null>(target);
+  const rafRef    = useRef<number>(0);
+  const fromRef   = useRef<number>(target ?? 0);
+  const targetRef = useRef<number>(target ?? 0);
+
+  useEffect(() => {
+    if (target === null) return;
+
+    // First value — snap immediately, no animation
+    if (display === null) {
+      fromRef.current   = target;
+      targetRef.current = target;
+      setDisplay(target);
+      return;
+    }
+
+    targetRef.current = target;
+    const from  = fromRef.current;
+    const t0    = performance.now();
+
+    cancelAnimationFrame(rafRef.current);
+
+    const tick = (now: number) => {
+      const p    = Math.min(1, (now - t0) / durationMs);
+      const ease = 1 - (1 - p) ** 3;                      // cubic ease-out
+      const val  = from + (targetRef.current - from) * ease;
+      fromRef.current = val;
+      setDisplay(+(val.toFixed(precision)));
+      if (p < 1) rafRef.current = requestAnimationFrame(tick);
+      else        fromRef.current = targetRef.current;
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafRef.current);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target]);
+
+  return display;
+}
+
 /** Format a USD P&L value: +$42.58 / -$12.34 / $0.00 */
 const fmtPnl = (v: number) =>
   `${v > 0 ? "+" : v < 0 ? "-" : ""}$${Math.abs(v).toFixed(2)}`;
@@ -65,7 +111,12 @@ export default function Terminal() {
 
   const livePrice = prices[activeSymbol] ?? null;
 
-  // Flash animation on price tick
+  // Smooth animated price for buttons / header — counts to each new value
+  // over 300 ms so the display moves continuously rather than jumping.
+  const pricePrecision = livePrice?.bid != null ? dp(livePrice.bid) : 2;
+  const animatedBid    = useAnimatedNumber(livePrice?.bid ?? null, pricePrecision);
+
+  // Flash animation on price tick (uses raw bid, not animated, for accuracy)
   const prevBidRef = useRef<number | null>(null);
   const [flash, setFlash] = useState<"up" | "down" | null>(null);
   useEffect(() => {
@@ -330,7 +381,7 @@ export default function Terminal() {
                         flash === "up" ? "text-success" : flash === "down" ? "text-destructive" : ""
                       }`}
                     >
-                      {fmt(livePrice.bid)}
+                      {fmt(animatedBid ?? livePrice.bid)}
                     </span>
                     <span
                       className={`text-xs font-medium px-2 py-0.5 rounded shrink-0 ${
@@ -376,7 +427,7 @@ export default function Terminal() {
                   >
                     <span className="text-xs text-muted-foreground group-hover:text-destructive-foreground uppercase mb-1 tracking-wide font-semibold transition-colors">Sell</span>
                     <span className={`text-base font-mono font-bold text-destructive group-hover:text-destructive-foreground transition-colors ${flash === "down" ? "opacity-50" : ""}`}>
-                      {fmt(livePrice.bid)}
+                      {fmt(animatedBid ?? livePrice.bid)}
                     </span>
                   </button>
                   <button
@@ -386,7 +437,7 @@ export default function Terminal() {
                   >
                     <span className="text-xs text-muted-foreground group-hover:text-success-foreground uppercase mb-1 tracking-wide font-semibold transition-colors">Buy</span>
                     <span className={`text-base font-mono font-bold text-success group-hover:text-success-foreground transition-colors ${flash === "up" ? "opacity-50" : ""}`}>
-                      {fmt(livePrice.bid)}
+                      {fmt(animatedBid ?? livePrice.bid)}
                     </span>
                   </button>
                 </div>

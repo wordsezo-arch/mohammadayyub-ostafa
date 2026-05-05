@@ -1,21 +1,18 @@
 /**
- * Live price feed — four independent sources, fully resilient.
+ * Live price feed — three independent sources, fully resilient.
  *
  * ┌─ Binance WebSocket (free, no key, ~1 s latency)
  * │   Symbols: BTCUSD, ETHUSD via miniTicker stream
  * │
- * ├─ GoldPrice.org REST (free, no key, ~30 s poll)
- * │   Symbols: XAUUSD (gold oz), XAGUSD (silver oz)
+ * ├─ Yahoo Finance v8/chart (free, no key, ~5 s poll)
+ * │   Symbols: XAUUSD (GC=F), XAGUSD (SI=F), US30 (YM=F)
+ * │   → same price source that closely matches TradingView spot/futures prices
  * │
- * ├─ ExchangeRate API / open.er-api.com (free, no key, ~30 s poll)
- * │   Symbols: EURUSD, GBPUSD, USDJPY
- * │
- * └─ Yahoo Finance v8/chart (free, no key, ~30 s poll)
- *     Symbol: US30 via YM=F (Dow Jones mini futures)
+ * └─ ExchangeRate API / open.er-api.com (free, no key, ~30 s poll)
+ *     Symbols: EURUSD, GBPUSD, USDJPY
  *
  * Every successful price update also mutates BASE[symbol] so the
- * random-walk tick loop in index.ts always mean-reverts toward the
- * current real price, never the stale boot value.
+ * tick-loop in index.ts always broadcasts the freshest real price.
  *
  * All polls are fire-and-forget (void) — failures log a warning and
  * leave the last known price intact.
@@ -52,25 +49,40 @@ async function safeFetch(url: string, opts?: RequestInit): Promise<Response | nu
   }
 }
 
-// ── Source 1: GoldPrice.org — XAUUSD / XAGUSD ────────────────────────────────
-// Response format: ["<timestamp>,<price_usd_per_oz>,…", "GoldPrice.org"]
+// ── Source 1: Yahoo Finance v8/chart — XAUUSD / XAGUSD / US30 ────────────────
+// GC=F  → Gold futures front month   (closely tracks TradingView TVC:GOLD)
+// SI=F  → Silver futures front month (closely tracks TradingView TVC:SILVER)
+// YM=F  → Dow Jones mini futures     (closely tracks TradingView FOREXCOM:US30)
+//
+// meta.regularMarketPrice is updated every ~15 s during market hours via Yahoo's
+// own feed — polling every 5 s ensures we pick up each change as soon as it lands.
 
-async function pollGoldSilver(): Promise<void> {
-  const targets: Array<[string, string]> = [
-    ["XAUUSD", "https://data-asg.goldprice.org/GetData/USD-XAU/1"],
-    ["XAGUSD", "https://data-asg.goldprice.org/GetData/USD-XAG/1"],
-  ];
+type YfChart = {
+  chart?: {
+    result?: Array<{
+      meta?: { regularMarketPrice?: number };
+    }>;
+  };
+};
 
+const YF_TARGETS: Array<[string, string]> = [
+  ["XAUUSD", "https://query1.finance.yahoo.com/v8/finance/chart/GC%3DF?interval=1m&range=5m&includePrePost=false"],
+  ["XAGUSD", "https://query1.finance.yahoo.com/v8/finance/chart/SI%3DF?interval=1m&range=5m&includePrePost=false"],
+  ["US30",   "https://query1.finance.yahoo.com/v8/finance/chart/YM%3DF?interval=1m&range=1d&includePrePost=false"],
+];
+
+async function pollYahoo(): Promise<void> {
   await Promise.all(
-    targets.map(async ([sym, url]) => {
+    YF_TARGETS.map(async ([sym, url]) => {
       const res = await safeFetch(url);
       if (!res) return;
       try {
-        const data = await res.json() as string[];
-        if (!Array.isArray(data) || typeof data[0] !== "string") return;
-        const price = parseFloat(data[0].split(",")[1]);
-        applyPrice(sym, price);
-        logger.debug({ sym, price }, "GoldPrice.org update");
+        const data  = await res.json() as YfChart;
+        const price = data?.chart?.result?.[0]?.meta?.regularMarketPrice;
+        if (price) {
+          applyPrice(sym, price);
+          logger.debug({ sym, price }, "Yahoo Finance update");
+        }
       } catch { /* ignore */ }
     }),
   );
@@ -106,33 +118,7 @@ async function pollForex(): Promise<void> {
   } catch { /* ignore */ }
 }
 
-// ── Source 3: Yahoo Finance v8/chart — US30 (YM=F mini Dow futures) ──────────
-// The v8/chart endpoint typically works without auth headers.
-
-type YfChart = {
-  chart?: {
-    result?: Array<{
-      meta?: { regularMarketPrice?: number };
-    }>;
-  };
-};
-
-async function pollUS30(): Promise<void> {
-  const res = await safeFetch(
-    "https://query1.finance.yahoo.com/v8/finance/chart/YM%3DF?interval=1m&range=1d&includePrePost=false",
-  );
-  if (!res) return;
-  try {
-    const data  = await res.json() as YfChart;
-    const price = data?.chart?.result?.[0]?.meta?.regularMarketPrice;
-    if (price) {
-      applyPrice("US30", price);
-      logger.debug({ price }, "US30 Yahoo v8 update");
-    }
-  } catch { /* ignore */ }
-}
-
-// ── Source 4: Binance WebSocket — BTCUSD / ETHUSD ───────────────────────────
+// ── Source 3: Binance WebSocket — BTCUSD / ETHUSD ───────────────────────────
 
 type BinanceMiniTicker = { s?: string; c?: string };
 type BinanceEnvelope   = { data?: BinanceMiniTicker };
@@ -168,20 +154,17 @@ function connectBinance(): void {
 // ── Public initialiser ────────────────────────────────────────────────────────
 
 export function startLivePriceFeed(): void {
-  // Fire all REST polls immediately on boot, then on staggered intervals:
-  //   Gold/Silver : every 5 s  → tight match with TradingView spot price
-  //   US30        : every 10 s → Yahoo Finance v8 chart endpoint
-  //   Forex       : every 30 s → open.er-api.com updates hourly, more is wasted
-  void pollGoldSilver();
+  // Fire all REST polls immediately on boot, then on intervals:
+  //   Yahoo Finance : every 5 s  — XAUUSD (GC=F), XAGUSD (SI=F), US30 (YM=F)
+  //   Forex         : every 30 s — ExchangeRate API (hourly source, no gain polling faster)
+  void pollYahoo();
   void pollForex();
-  void pollUS30();
 
-  setInterval(() => void pollGoldSilver(), 5_000);
-  setInterval(() => void pollUS30(),       10_000);
-  setInterval(() => void pollForex(),      30_000);
+  setInterval(() => void pollYahoo(),  5_000);
+  setInterval(() => void pollForex(), 30_000);
 
   // Real-time BTC / ETH via Binance WebSocket (~1 s latency)
   connectBinance();
 
-  logger.info("Live price feed started (GoldPrice.org 5 s + ExchangeRate 30 s + Yahoo v8 10 s + Binance WS)");
+  logger.info("Live price feed started (Yahoo Finance 5 s [Gold/Silver/US30] + ExchangeRate 30 s [Forex] + Binance WS [BTC/ETH])");
 }
