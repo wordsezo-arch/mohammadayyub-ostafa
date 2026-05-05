@@ -96,11 +96,17 @@ export default function Terminal() {
   const openTrade  = useOpenTrade();
   const closeTrade = useCloseTrade();
 
+  /** Parse, round to 2 dp, and clamp to the allowed range [0.01 – 100] */
+  const parseLots = (v: string) => Math.min(100, Math.max(0.01, +parseFloat(v || "0").toFixed(2)));
+
   const handleOpenTrade = (type: "buy" | "sell") => {
+    const lotsN = parseLots(lots);
     const slN = sl ? parseFloat(sl) : undefined;
     const tpN = tp ? parseFloat(tp) : undefined;
+    // Keep the displayed value in sync with what was actually submitted
+    setLots(lotsN.toFixed(2));
     openTrade.mutate(
-      { data: { symbol: activeSymbol, type, lots: parseFloat(lots), stopLoss: slN, takeProfit: tpN } },
+      { data: { symbol: activeSymbol, type, lots: lotsN, stopLoss: slN, takeProfit: tpN } },
       {
         onSuccess: () => {
           toast({
@@ -175,7 +181,7 @@ export default function Terminal() {
 
   // ── Risk/Reward calculator ───────────────────────────────────────────────
   const rr = useMemo(() => {
-    const lotsN = parseFloat(lots || "0");
+    const lotsN = Math.min(100, Math.max(0.01, +parseFloat(lots || "0").toFixed(2)));
     const slN   = parseFloat(sl   || "0");
     const tpN   = parseFloat(tp   || "0");
     const entry = livePrice?.ask ?? livePrice?.bid ?? 0;
@@ -397,6 +403,11 @@ export default function Terminal() {
                   type="number" step="0.01" min="0.01" max="100"
                   value={lots}
                   onChange={(e) => setLots(e.target.value)}
+                  onBlur={(e) => {
+                    const v = parseFloat(e.target.value);
+                    if (isNaN(v) || v < 0.01) { setLots("0.01"); return; }
+                    setLots(Math.min(100, +v.toFixed(2)).toString());
+                  }}
                   className="font-mono"
                 />
                 <div className="flex gap-1">
