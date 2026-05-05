@@ -166,23 +166,23 @@ function connectBinance(): void {
   ws.on("error", (err) => logger.warn({ err }, "Binance stream error"));
 }
 
-// ── All polls combined ────────────────────────────────────────────────────────
-
-async function pollAll(): Promise<void> {
-  await Promise.all([pollGoldSilver(), pollForex(), pollUS30()]);
-}
-
 // ── Public initialiser ────────────────────────────────────────────────────────
 
 export function startLivePriceFeed(): void {
-  // Fire all REST polls immediately on boot
-  void pollAll();
+  // Fire all REST polls immediately on boot, then on staggered intervals:
+  //   Gold/Silver : every 5 s  → tight match with TradingView spot price
+  //   US30        : every 10 s → Yahoo Finance v8 chart endpoint
+  //   Forex       : every 30 s → open.er-api.com updates hourly, more is wasted
+  void pollGoldSilver();
+  void pollForex();
+  void pollUS30();
 
-  // Refresh every 30 s — well within all free-tier rate limits
-  setInterval(() => void pollAll(), 30_000);
+  setInterval(() => void pollGoldSilver(), 5_000);
+  setInterval(() => void pollUS30(),       10_000);
+  setInterval(() => void pollForex(),      30_000);
 
-  // Real-time crypto via Binance WebSocket
+  // Real-time BTC / ETH via Binance WebSocket (~1 s latency)
   connectBinance();
 
-  logger.info("Live price feed started (GoldPrice.org + ExchangeRate + Yahoo v8 + Binance WS)");
+  logger.info("Live price feed started (GoldPrice.org 5 s + ExchangeRate 30 s + Yahoo v8 10 s + Binance WS)");
 }

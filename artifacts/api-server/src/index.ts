@@ -31,40 +31,32 @@ void initStripe();
 
 const server = http.createServer(app);
 
-// ── Live price feed (Binance WS + Yahoo Finance poll) ────────────────────────
-// Must start before the tick loop so BASE[] is populated with real prices ASAP.
+// ── Live price feed ───────────────────────────────────────────────────────────
+// priceFeed.ts is the SOLE writer to liveBid / liveAsk / BASE.
+// The tick loop below only reads those values and broadcasts them —
+// it never modifies prices, so there is zero artificial drift.
 startLivePriceFeed();
 
 // ── WebSocket price broadcast ─────────────────────────────────────────────────
-// Previous prices — used to derive tick direction ("up"/"down"/"flat")
 const prevBid: Record<string, number> = { ...liveBid };
 
 function tick() {
   const now     = new Date().toISOString();
   const payload = SYMBOLS_CONFIG.map(({ symbol, name }) => {
-    prevBid[symbol] = liveBid[symbol];
-
-    // ── Read the LIVE reversion anchor (updated by priceFeed.ts) ───────────
-    // IMPORTANT: use BASE[symbol] here, NOT the frozen `base` destructured
-    // from SYMBOLS_CONFIG — the live feed mutates BASE so the random walk
-    // always centres on the current real-market price, never the boot value.
     const base = BASE[symbol];
     const dp   = priceDp(base);
 
-    // Small random walk ±0.03% per tick for smooth tick-by-tick movement.
-    // For BTC/ETH, Binance already writes liveBid every ~1 s so drift is tiny.
-    const drift     = liveBid[symbol] * 0.0003 * (Math.random() - 0.5) * 2;
-    // Slow mean-reversion toward the live anchor (pulls back 0.2% per tick)
-    const reversion = (base - liveBid[symbol]) * 0.002;
+    // ── READ-ONLY: no random walk, no mutation ─────────────────────────────
+    // priceFeed.ts writes liveBid/liveAsk via Binance WS (~1 s) and REST
+    // polls (gold 5 s, forex/US30 30 s).  We only snapshot and broadcast.
+    const prev = prevBid[symbol];
+    const bid  = liveBid[symbol];
+    const ask  = liveAsk[symbol];
 
-    liveBid[symbol] = +(liveBid[symbol] + drift + reversion).toFixed(dp);
-    liveAsk[symbol] = +(liveBid[symbol] + base * 0.00015).toFixed(dp);
+    prevBid[symbol] = bid;
 
-    const bid       = liveBid[symbol];
-    const ask       = liveAsk[symbol];
     const change    = +(bid - base).toFixed(dp);
     const changePct = +(change / base * 100).toFixed(3);
-    const prev      = prevBid[symbol];
 
     return {
       symbol, name, bid, ask,
