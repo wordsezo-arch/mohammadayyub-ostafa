@@ -1,11 +1,25 @@
 /**
  * TradingView Advanced Chart embed.
  *
- * Uses the free TradingView widget (tv.js) — full drawing toolbar, all
- * indicators, all timeframes, no licence required.
+ * Uses the free TradingView widget (tv.js).  Position lines (entry, SL, TP)
+ * are drawn via the widget's chart API once it is fully ready.
  *
- * Supports programmatic horizontal lines for open-position entry/SL/TP,
- * drawn via the widget's chart API after onChartReady fires.
+ * Reliability notes
+ * -----------------
+ * The widget constructor (`new TradingView.widget(...)`) returns before its
+ * methods are bound — `onChartReady` is attached asynchronously via a
+ * postMessage round-trip with the embedded iframe.  We therefore poll in two
+ * phases:
+ *
+ *   Phase 1 – wait for `onChartReady` to appear on `w` (up to ~5 s, 100 ms
+ *             intervals).  As soon as it's a function, register the callback
+ *             and stop polling.
+ *
+ *   Phase 2 – if `onChartReady` never appears, fall back to probing
+ *             `activeChart().createShape` (up to an additional ~15 s).
+ *
+ * The `cancelled` flag prevents any timer from touching state after the
+ * effect is cleaned up (symbol change / unmount).
  */
 import { useEffect, useRef } from "react";
 
@@ -13,9 +27,9 @@ import { useEffect, useRef } from "react";
 
 export interface PositionLine {
   price:      number;
-  color:      string;   // hex, e.g. "#22c55e"
-  label:      string;   // text shown on the line
-  lineStyle?: 0 | 1 | 2; // 0 = solid, 1 = dotted, 2 = dashed
+  color:      string;
+  label:      string;
+  lineStyle?: 0 | 1 | 2;
   lineWidth?: number;
 }
 
@@ -51,7 +65,7 @@ function whenTvReady(cb: () => void) {
   document.head.appendChild(s);
 }
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+// ── Chart API helpers ─────────────────────────────────────────────────────────
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type TvWidget = any;
@@ -80,28 +94,28 @@ function drawShapes(widget: TvWidget, lines: PositionLine[]): string[] {
       const id = chart.createShape(
         { time: nowSec, price: line.price },
         {
-          shape:              "horizontal_line",
-          lock:               true,
-          disableSelection:   true,
+          shape:            "horizontal_line",
+          lock:             true,
+          disableSelection: true,
           overrides: {
-            linecolor:   line.color,
-            linewidth:   line.lineWidth ?? 2,
-            linestyle:   line.lineStyle ?? 0,
-            showLabel:   true,
-            text:        line.label,
-            textcolor:   line.color,
-            fontsize:    11,
-            bold:        false,
+            linecolor: line.color,
+            linewidth:  line.lineWidth ?? 2,
+            linestyle:  line.lineStyle ?? 0,
+            showLabel:  true,
+            text:       line.label,
+            textcolor:  line.color,
+            fontsize:   11,
+            bold:       false,
           },
         },
       );
       if (id) ids.push(id as string);
-    } catch { /* createShape failed for this line */ }
+    } catch { /* createShape not ready or line invalid — skip */ }
   }
   return ids;
 }
 
-// ── Component ────────────────────────────────────────────────────────────────
+// ── Component ─────────────────────────────────────────────────────────────────
 
 let _uid = 0;
 
@@ -113,28 +127,28 @@ interface TradingViewChartProps {
 
 export function TradingViewChart({
   symbol,
-  interval       = "15",
-  positionLines  = [],
+  interval      = "15",
+  positionLines = [],
 }: TradingViewChartProps) {
 
-  const wrapperRef       = useRef<HTMLDivElement>(null);
-  // Refs that outlive individual effects
-  const widgetRef        = useRef<TvWidget>(null);
-  const chartReadyRef    = useRef(false);
-  const lineEntityIds    = useRef<string[]>([]);
-  const latestLinesRef   = useRef<PositionLine[]>(positionLines);
-  const prevLinesKey     = useRef<string>("");
+  const wrapperRef     = useRef<HTMLDivElement>(null);
+  const widgetRef      = useRef<TvWidget>(null);
+  const chartReadyRef  = useRef(false);
+  const lineEntityIds  = useRef<string[]>([]);
+  const latestLinesRef = useRef<PositionLine[]>(positionLines);
+  const prevLinesKey   = useRef<string>("");
 
-  // ── Effect 1: initialise/re-initialise widget when symbol or interval changes
+  // ── Effect 1: create / recreate the widget on symbol or interval change ──────
   useEffect(() => {
     const wrapper = wrapperRef.current;
     if (!wrapper) return;
 
-    // Tear down previous widget state
-    chartReadyRef.current   = false;
-    lineEntityIds.current   = [];
-    widgetRef.current       = null;
-    wrapper.innerHTML       = "";
+    // Reset everything so Effect 2 treats the new chart as a fresh start
+    chartReadyRef.current = false;
+    lineEntityIds.current = [];
+    prevLinesKey.current  = "";          // ← force Effect 2 to redraw after chart loads
+    widgetRef.current     = null;
+    wrapper.innerHTML     = "";
 
     const id  = `tv_${++_uid}`;
     const div = document.createElement("div");
@@ -144,31 +158,63 @@ export function TradingViewChart({
     wrapper.appendChild(div);
 
     const tvSymbol = TV_SYMBOLS[symbol] ?? `OANDA:${symbol}`;
+    let cancelled  = false;
 
-    // Track whether this particular effect instance has been cleaned up
-    let cancelled = false;
+    // ── Phase-1 poll: wait for `onChartReady` to be bound on the widget ──────
+    // The widget constructor returns before its methods are attached (async
+    // postMessage handshake), so we poll until `onChartReady` is a function.
+    function phase1(w: TvWidget, attempt = 0) {
+      if (cancelled || !wrapper.contains(div)) return;
 
-    /** Attempt to mark the chart ready and draw initial position lines.
-     *  Polls activeChart() every 500 ms (up to 20 s) because the free tv.js
-     *  widget may not expose onChartReady on all versions / environments. */
-    function waitForChart(w: TvWidget, attempt = 0) {
+      if (typeof w?.onChartReady === "function") {
+        // Register the official callback — most reliable path
+        try {
+          w.onChartReady(() => {
+            if (cancelled || !wrapper.contains(div)) return;
+            markReady(w);
+          });
+          return; // callback registered; stop polling
+        } catch {
+          // onChartReady threw — fall through to phase 2 immediately
+        }
+      }
+
+      if (attempt < 50) {
+        // Poll every 100 ms for up to 5 s, then hand off to phase 2
+        setTimeout(() => phase1(w, attempt + 1), 100);
+      } else {
+        // onChartReady never appeared — try activeChart() fallback
+        phase2(w);
+      }
+    }
+
+    // ── Phase-2 poll: probe activeChart().createShape directly ───────────────
+    function phase2(w: TvWidget, attempt = 0) {
       if (cancelled || !wrapper.contains(div)) return;
       try {
         const chart = w?.activeChart?.();
-        if (chart) {
-          chartReadyRef.current = true;
-          lineEntityIds.current = drawShapes(w, latestLinesRef.current);
-          prevLinesKey.current  = JSON.stringify(latestLinesRef.current);
-          return; // success — stop polling
+        if (chart && typeof chart.createShape === "function") {
+          markReady(w);
+          return;
         }
-      } catch { /* chart not ready yet */ }
-      if (attempt < 40) setTimeout(() => waitForChart(w, attempt + 1), 500);
+      } catch { /* not ready yet */ }
+      if (attempt < 30) setTimeout(() => phase2(w, attempt + 1), 500);
+    }
+
+    // ── markReady: set state and draw current position lines ─────────────────
+    function markReady(w: TvWidget) {
+      if (cancelled || !wrapper.contains(div)) return;
+      chartReadyRef.current = true;
+      widgetRef.current     = w;
+      // Draw whatever trades are current for this symbol at this moment
+      lineEntityIds.current = drawShapes(w, latestLinesRef.current);
+      prevLinesKey.current  = JSON.stringify(latestLinesRef.current);
     }
 
     whenTvReady(() => {
-      if (cancelled || !wrapper.contains(div)) return; // unmounted / symbol changed
+      if (cancelled || !wrapper.contains(div)) return;
 
-      // @ts-expect-error TradingView injected at runtime
+      // @ts-expect-error TradingView injected at runtime via tv.js
       const w: TvWidget = new window.TradingView.widget({
         container_id:        id,
         autosize:            true,
@@ -176,7 +222,7 @@ export function TradingViewChart({
         interval:            interval,
         timezone:            "Etc/UTC",
         theme:               "dark",
-        style:               "1",   // candlesticks
+        style:               "1",
         locale:              "en",
         toolbar_bg:          "#0a0b0e",
         enable_publishing:   false,
@@ -192,47 +238,31 @@ export function TradingViewChart({
         ],
       });
 
-      widgetRef.current = w;
-
-      // Prefer onChartReady callback; fall back to polling if unavailable
-      try {
-        if (typeof w?.onChartReady === "function") {
-          w.onChartReady(() => {
-            if (cancelled || !wrapper.contains(div)) return;
-            chartReadyRef.current = true;
-            lineEntityIds.current = drawShapes(w, latestLinesRef.current);
-            prevLinesKey.current  = JSON.stringify(latestLinesRef.current);
-          });
-        } else {
-          // Polling fallback — starts after 1 s to let the iframe load first
-          setTimeout(() => waitForChart(w), 1000);
-        }
-      } catch {
-        setTimeout(() => waitForChart(w), 1000);
-      }
+      // Start polling immediately — phase1 will check onChartReady every 100 ms
+      phase1(w);
     });
 
     return () => {
-      cancelled = true;
+      cancelled             = true;
       chartReadyRef.current = false;
       lineEntityIds.current = [];
       widgetRef.current     = null;
       wrapper.innerHTML     = "";
     };
-  // Only re-run when symbol/interval change — positionLines are handled below
+  // positionLines intentionally omitted — handled by Effect 2
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol, interval]);
 
-  // ── Effect 2: redraw position lines when the set of open trades changes
+  // ── Effect 2: redraw lines when open-trade set changes ───────────────────────
   useEffect(() => {
+    // Always keep the ref in sync so markReady() draws the freshest data
     latestLinesRef.current = positionLines;
 
-    // Avoid unnecessary redraws (trades poll every 2 s but data rarely changes)
     const key = JSON.stringify(positionLines);
-    if (key === prevLinesKey.current) return;
+    if (key === prevLinesKey.current) return;   // nothing changed — skip
     prevLinesKey.current = key;
 
-    if (!chartReadyRef.current) return; // chart not ready yet — will draw in onChartReady
+    if (!chartReadyRef.current) return;         // chart loading — markReady() will draw
 
     const w = widgetRef.current;
     clearShapes(w, lineEntityIds.current);
