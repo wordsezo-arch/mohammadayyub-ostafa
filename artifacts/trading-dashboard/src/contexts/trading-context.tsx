@@ -9,25 +9,25 @@ import {
 } from "react";
 
 export interface WsSymbolPrice {
-  symbol: string;
-  name: string;
-  bid: number;
-  ask: number;
-  spread: number;
-  change: number;
+  symbol:    string;
+  name:      string;
+  bid:       number;
+  ask:       number;
+  spread:    number;
+  change:    number;
   changePct: number;
-  prev: number;
-  trending: "up" | "down" | "flat";
-  high: number;
-  low: number;
+  prev:      number;
+  trending:  "up" | "down" | "flat";
+  high:      number;
+  low:       number;
   timestamp: string;
 }
 
 interface TradingContextValue {
-  prices: Record<string, WsSymbolPrice>;
-  watchlist: WsSymbolPrice[];
-  connected: boolean;
-  activeSymbol: string;
+  prices:          Record<string, WsSymbolPrice>;
+  watchlist:       WsSymbolPrice[];
+  connected:       boolean;
+  activeSymbol:    string;
   setActiveSymbol: (s: string) => void;
 }
 
@@ -38,30 +38,40 @@ const WS_URL = (() => {
   return `${proto}//${window.location.host}/ws`;
 })();
 
+const HTTP_WATCHLIST = "/api/market/watchlist";
+
+// How long with no WS message before we consider the connection stalled
+const HEARTBEAT_TIMEOUT_MS = 6_000;   // 6 s (backend pushes every 5 s minimum)
+// HTTP fallback poll interval while WS is down or stalled
+const FALLBACK_POLL_MS     = 1_000;   // 1 s
+// Reconnect backoff: starts at 1 s, doubles up to 8 s
+const MIN_RETRY_MS = 1_000;
+const MAX_RETRY_MS = 8_000;
+
 export function TradingProvider({ children }: { children: ReactNode }) {
   // ── Ref-based price store: WS messages write here synchronously (zero
   // React overhead).  A requestAnimationFrame loop flushes to React state
-  // at the display refresh rate (~60 fps on desktop, ~60 fps on iPhone 8+).
-  // This eliminates the React batching delay and keeps the UI buttery even
-  // on lower-end devices.
-  const pricesRef  = useRef<Record<string, WsSymbolPrice>>({});
-  const dirtyRef   = useRef(false);
-  const rafRef     = useRef<number>(0);
+  // at the display refresh rate.
+  const pricesRef = useRef<Record<string, WsSymbolPrice>>({});
+  const dirtyRef  = useRef(false);
+  const rafRef    = useRef<number>(0);
 
-  const [prices,    setPrices]    = useState<Record<string, WsSymbolPrice>>({});
-  const [connected, setConnected] = useState(false);
+  const [prices,      setPrices]      = useState<Record<string, WsSymbolPrice>>({});
+  const [connected,   setConnected]   = useState(false);
   const [activeSymbol, setActiveSymbol] = useState("XAUUSD");
 
-  const wsRef    = useRef<WebSocket | null>(null);
-  const retryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wsRef          = useRef<WebSocket | null>(null);
+  const retryRef       = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const heartbeatRef   = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fallbackRef    = useRef<ReturnType<typeof setInterval> | null>(null);
+  const retryDelayRef  = useRef(MIN_RETRY_MS);
+  const connectedRef   = useRef(false);  // mirror of `connected` readable in callbacks
 
-  // ── RAF loop: runs every frame, flushes prices ref → React state only when
-  // new data has arrived.  Caps re-renders at the screen refresh rate.
+  // ── RAF loop: flushes pricesRef → React state at screen refresh rate ─────
   useEffect(() => {
     const loop = () => {
       if (dirtyRef.current) {
         dirtyRef.current = false;
-        // Shallow-copy so React detects the new reference
         setPrices({ ...pricesRef.current });
       }
       rafRef.current = requestAnimationFrame(loop);
@@ -70,52 +80,111 @@ export function TradingProvider({ children }: { children: ReactNode }) {
     return () => cancelAnimationFrame(rafRef.current);
   }, []);
 
+  // ── Apply a batch of price updates to the ref store ───────────────────────
+  const applyPrices = useCallback((items: WsSymbolPrice[]) => {
+    for (const item of items) {
+      pricesRef.current[item.symbol] = item;
+    }
+    dirtyRef.current = true;
+  }, []);
+
+  // ── HTTP fallback: poll /api/market/watchlist every 1 s ──────────────────
+  // Active only while the WS is disconnected or stalled.
+  const startFallback = useCallback(() => {
+    if (fallbackRef.current) return;                          // already running
+    fallbackRef.current = setInterval(async () => {
+      try {
+        const res = await fetch(HTTP_WATCHLIST, { credentials: "include" });
+        if (!res.ok) return;
+        const data = await res.json() as WsSymbolPrice[];
+        if (Array.isArray(data)) applyPrices(data);
+      } catch { /* ignore network errors */ }
+    }, FALLBACK_POLL_MS);
+  }, [applyPrices]);
+
+  const stopFallback = useCallback(() => {
+    if (fallbackRef.current) {
+      clearInterval(fallbackRef.current);
+      fallbackRef.current = null;
+    }
+  }, []);
+
+  // ── Heartbeat watchdog ────────────────────────────────────────────────────
+  // Resets on every WS message.  If it fires, the connection is silently
+  // stalled — force-close to trigger a reconnect.
+  const resetHeartbeat = useCallback(() => {
+    if (heartbeatRef.current) clearTimeout(heartbeatRef.current);
+    heartbeatRef.current = setTimeout(() => {
+      // No message for HEARTBEAT_TIMEOUT_MS — connection is stalled
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.close();   // triggers onclose → reconnect
+      }
+      startFallback();
+    }, HEARTBEAT_TIMEOUT_MS);
+  }, [startFallback]);
+
+  // ── WebSocket connect / reconnect ─────────────────────────────────────────
   const connect = useCallback(() => {
-    if (wsRef.current && wsRef.current.readyState <= WebSocket.OPEN) return;
+    // Don't open a second socket if one is already connecting or open
+    const ws = wsRef.current;
+    if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) return;
 
-    const ws = new WebSocket(WS_URL);
-    wsRef.current = ws;
+    const socket = new WebSocket(WS_URL);
+    wsRef.current = socket;
 
-    ws.onopen = () => setConnected(true);
+    socket.onopen = () => {
+      setConnected(true);
+      connectedRef.current = true;
+      retryDelayRef.current = MIN_RETRY_MS;   // reset backoff on success
+      stopFallback();
+      resetHeartbeat();
+    };
 
-    ws.onmessage = (evt) => {
-      // ── Hot path: parse and write to ref synchronously — NO setState here.
-      // The RAF loop above picks this up within one frame (~16 ms).
+    socket.onmessage = (evt) => {
+      // ── Hot path: write to ref synchronously — no setState ───────────────
       try {
         const msg = JSON.parse(evt.data as string) as { type: string; data: WsSymbolPrice[] };
         if (msg.type === "prices" && Array.isArray(msg.data)) {
-          for (const item of msg.data) {
-            pricesRef.current[item.symbol] = item;
-          }
-          dirtyRef.current = true;
+          applyPrices(msg.data);
+          resetHeartbeat();   // connection is alive — reset watchdog
         }
-      } catch {
-        // ignore malformed frames
-      }
+      } catch { /* ignore malformed frames */ }
     };
 
-    ws.onclose = () => {
+    socket.onclose = () => {
       setConnected(false);
-      retryRef.current = setTimeout(connect, 2000);
+      connectedRef.current = false;
+      if (heartbeatRef.current) clearTimeout(heartbeatRef.current);
+
+      // Start HTTP fallback immediately so prices never freeze during reconnect
+      startFallback();
+
+      // Exponential backoff reconnect
+      const delay = retryDelayRef.current;
+      retryDelayRef.current = Math.min(delay * 2, MAX_RETRY_MS);
+      retryRef.current = setTimeout(connect, delay);
     };
 
-    ws.onerror = () => ws.close();
-  }, []);
+    socket.onerror = () => socket.close();
+  }, [applyPrices, resetHeartbeat, startFallback, stopFallback]);
 
   useEffect(() => {
     connect();
+    // Kick off fallback immediately — covers the window before the WS opens
+    startFallback();
     return () => {
-      if (retryRef.current) clearTimeout(retryRef.current);
+      if (retryRef.current)    clearTimeout(retryRef.current);
+      if (heartbeatRef.current) clearTimeout(heartbeatRef.current);
+      stopFallback();
       wsRef.current?.close();
     };
-  }, [connect]);
+  }, [connect, startFallback, stopFallback]);
 
   const watchlist = Object.values(prices);
 
   return (
-    <TradingContext.Provider
-      value={{ prices, watchlist, connected, activeSymbol, setActiveSymbol }}
-    >
+    <TradingContext.Provider value={{ prices, watchlist, connected, activeSymbol, setActiveSymbol }}>
       {children}
     </TradingContext.Provider>
   );
