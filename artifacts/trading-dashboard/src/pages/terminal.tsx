@@ -2,6 +2,7 @@ import { useState, useMemo, useRef, useEffect } from "react";
 import {
   useGetTrades, getGetTradesQueryKey,
   useOpenTrade, useCloseTrade,
+  useGetWallet, getGetWalletQueryKey,
 } from "@workspace/api-client-react";
 import { useTradingContext } from "@/contexts/trading-context";
 import { TradingViewChart, type PositionLine } from "@/components/tradingview-chart";
@@ -194,13 +195,31 @@ export default function Terminal() {
     query: { queryKey: getGetTradesQueryKey(), refetchInterval: 2000 },
   });
 
+  // Wallet — used for the client-side insufficient-funds guard
+  const { data: wallet } = useGetWallet({
+    query: { queryKey: getGetWalletQueryKey(), refetchInterval: 5000 },
+  });
+
   const openTrade  = useOpenTrade();
   const closeTrade = useCloseTrade();
 
   /** Parse, round to 2 dp, and clamp to the allowed range [0.01 – 100] */
   const parseLots = (v: string) => Math.min(100, Math.max(0.01, +parseFloat(v || "0").toFixed(2)));
 
+  // True when the user has enough balance to cover at least the commission
+  const hasSufficientFunds = wallet != null && wallet.balance >= commissionPerTrade;
+
   const handleOpenTrade = (type: "buy" | "sell") => {
+    // ── Client-side guard (server enforces this too, but fail fast in UI) ──
+    if (!hasSufficientFunds) {
+      toast({
+        title: "Insufficient funds",
+        description: "Please deposit money to open this position.",
+        variant: "destructive",
+      });
+      return;
+    }
+
     const lotsN = parseLots(lots);
     const slN = sl ? parseFloat(sl) : undefined;
     const tpN = tp ? parseFloat(tp) : undefined;
@@ -462,7 +481,8 @@ export default function Terminal() {
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       onClick={() => handleOpenTrade("sell")}
-                      disabled={openTrade.isPending || !livePrice}
+                      disabled={openTrade.isPending || !livePrice || !hasSufficientFunds}
+                      title={!hasSufficientFunds ? "Insufficient funds — please deposit first" : undefined}
                       className="bg-destructive/10 border border-destructive/30 hover:bg-destructive hover:border-destructive active:scale-95 p-3 rounded-lg flex flex-col items-center transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed group"
                     >
                       <span className="text-xs text-muted-foreground group-hover:text-destructive-foreground uppercase mb-1 tracking-wide font-semibold transition-colors">Sell</span>
@@ -472,7 +492,8 @@ export default function Terminal() {
                     </button>
                     <button
                       onClick={() => handleOpenTrade("buy")}
-                      disabled={openTrade.isPending || !livePrice}
+                      disabled={openTrade.isPending || !livePrice || !hasSufficientFunds}
+                      title={!hasSufficientFunds ? "Insufficient funds — please deposit first" : undefined}
                       className="bg-success/10 border border-success/30 hover:bg-success hover:border-success active:scale-95 p-3 rounded-lg flex flex-col items-center transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed group"
                     >
                       <span className="text-xs text-muted-foreground group-hover:text-success-foreground uppercase mb-1 tracking-wide font-semibold transition-colors">Buy</span>

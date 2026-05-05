@@ -4,6 +4,7 @@ import { tradesTable } from "@workspace/db";
 import { eq, desc, and } from "drizzle-orm";
 import { OpenTradeBody, CloseTradeParams, GetTradeHistoryQueryParams } from "@workspace/api-zod";
 import { executionPrice, contractSizeFor, liveBid, priceDp, commissionPerTrade } from "../lib/prices";
+import { computeBalance } from "../lib/balance";
 
 const router = Router();
 
@@ -80,6 +81,17 @@ router.post("/trades", async (req, res) => {
     const { symbol, type, lots, stopLoss, takeProfit } = body.data;
     const openPrice  = executionPrice(symbol, type);
     const commission = commissionPerTrade;
+
+    // ── Insufficient-funds guard ──────────────────────────────────────────────
+    // The required cost to open a trade is at minimum the commission fee.
+    // We re-compute balance fresh here so this cannot be bypassed client-side.
+    const { balance } = await computeBalance(req.user.id);
+    const required = commission; // commission is the minimum cost per trade
+    if (balance < required) {
+      req.log.warn({ userId: req.user.id, balance, required }, "Trade blocked: insufficient funds");
+      res.status(400).json({ error: "Insufficient funds. Please deposit money to open this position." });
+      return;
+    }
 
     const [trade] = await db.insert(tradesTable).values({
       userId:     req.user.id,
