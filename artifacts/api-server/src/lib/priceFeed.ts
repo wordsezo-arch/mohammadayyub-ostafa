@@ -1,19 +1,20 @@
 /**
- * Live price feed — three independent WebSocket / HTTP sources.
+ * Live price feed — single TradingView WebSocket source for all symbols.
  *
- * ┌─ TradingView WebSocket (primary — real-time, sub-second)
- * │   wss://data.tradingview.com/socket.io/websocket
- * │   Symbols : XAUUSD → OANDA:XAUUSD   (exact chart source)
- * │             XAGUSD → TVC:SILVER      (exact chart source)
- * │             US30   → TVC:DJI         (exact chart source)
- * │   Same data stream the embedded chart widget connects to.
- * │   Zero gap by construction — buttons and chart read the same feed.
- * │
- * ├─ Yahoo Finance v8/chart (10 s poll — Forex pairs)
- * │   EURUSD=X / GBPUSD=X / USDJPY=X
- * │
- * └─ Binance WebSocket (real-time — crypto)
- *     BTCUSD / ETHUSD via miniTicker stream
+ * Every symbol on the server uses the EXACT same TradingView data feed as
+ * the embedded chart widget. Because the server and the chart widget connect
+ * to the same feed (same exchange + same symbol string), the prices are
+ * identical by construction — zero gap between chart display and buttons.
+ *
+ * Symbol map (must stay in sync with TV_SYMBOLS in tradingview-chart.tsx):
+ *   XAUUSD → TVC:GOLD
+ *   XAGUSD → TVC:SILVER
+ *   US30   → TVC:DJI
+ *   BTCUSD → BITSTAMP:BTCUSD
+ *   ETHUSD → BITSTAMP:ETHUSD
+ *   EURUSD → FX:EURUSD
+ *   GBPUSD → FX:GBPUSD
+ *   USDJPY → FX:USDJPY
  */
 
 import WebSocket from "ws";
@@ -55,18 +56,27 @@ async function safeFetch(url: string, opts?: RequestInit): Promise<Response | nu
   }
 }
 
-// ── Source 1: TradingView WebSocket — XAUUSD, XAGUSD, US30 ───────────────────
+// ── TradingView WebSocket — ALL symbols (same feed as the chart) ──────────────
 //
 // Protocol: custom framing  →  ~m~{byteLen}~m~{json}
 // Session setup:
 //   set_auth_token  →  quote_create_session  →  quote_set_fields  →  quote_add_symbols
 // Heartbeat: respond to ~h~{N} with the same ~h~{N}
-// Live ticks arrive as:  { m:"qsd", p:[sessionId, {n:"OANDA:XAUUSD", s:"ok", v:{lp:number}}] }
+// Live ticks arrive as:  { m:"qsd", p:[sessionId, {n:"TVC:GOLD", s:"ok", v:{lp:number}}] }
 
+/**
+ * Server-side symbol map — must exactly match TV_SYMBOLS in tradingview-chart.tsx.
+ * [ourSymbol, tradingViewSymbol]
+ */
 const TV_WS_SYMBOLS: Array<[string, string]> = [
-  ["XAUUSD", "OANDA:XAUUSD"],
+  ["XAUUSD", "TVC:GOLD"],
   ["XAGUSD", "TVC:SILVER"],
   ["US30",   "TVC:DJI"],
+  ["BTCUSD", "BITSTAMP:BTCUSD"],
+  ["ETHUSD", "BITSTAMP:ETHUSD"],
+  ["EURUSD", "FX:EURUSD"],
+  ["GBPUSD", "FX:GBPUSD"],
+  ["USDJPY", "FX:USDJPY"],
 ];
 
 /** Encode one JSON object in TradingView's wire framing */
@@ -107,11 +117,11 @@ function connectTradingViewWS(): void {
   const tvSymbolIds  = TV_WS_SYMBOLS.map(([, tv]) => tv);
 
   ws.on("open", () => {
-    logger.info("TradingView WebSocket connected — real-time XAUUSD/XAGUSD/US30");
-    ws.send(tvFrame({ m: "set_auth_token",      p: ["unauthorized_user_token"] }));
-    ws.send(tvFrame({ m: "quote_create_session", p: [quoteSession] }));
-    ws.send(tvFrame({ m: "quote_set_fields",     p: [quoteSession, "lp", "chp", "ch"] }));
-    ws.send(tvFrame({ m: "quote_add_symbols",    p: [quoteSession, ...tvSymbolIds] }));
+    logger.info("TradingView WebSocket connected — all symbols (same feed as chart)");
+    ws.send(tvFrame({ m: "set_auth_token",       p: ["unauthorized_user_token"] }));
+    ws.send(tvFrame({ m: "quote_create_session",  p: [quoteSession] }));
+    ws.send(tvFrame({ m: "quote_set_fields",      p: [quoteSession, "lp", "chp", "ch"] }));
+    ws.send(tvFrame({ m: "quote_add_symbols",     p: [quoteSession, ...tvSymbolIds] }));
   });
 
   ws.on("message", (raw) => {
@@ -127,7 +137,7 @@ function connectTradingViewWS(): void {
         const msg = JSON.parse(packet) as TvQsdPayload;
         if (msg.m !== "qsd" || !Array.isArray(msg.p) || msg.p.length < 2) continue;
         const payload = msg.p[1];
-        if (payload.s !== "ok" || !payload.v?.lp) continue;
+        if (!payload.v?.lp) continue;
         const entry = TV_WS_SYMBOLS.find(([, tv]) => tv === payload.n);
         if (!entry) continue;
         const [sym] = entry;
@@ -147,8 +157,7 @@ function connectTradingViewWS(): void {
   });
 }
 
-// ── Cold-start bootstrap: single Scanner fetch while WS handshake completes ───
-// The WS takes ~1-2 s to receive first ticks; this populates prices immediately.
+// ── Cold-start bootstrap: Scanner fetch while WS handshake completes ──────────
 
 type TvScannerRow  = { s: string; d: [number, number | null, number | null] };
 type TvScannerResp = { data?: TvScannerRow[] };
@@ -178,71 +187,6 @@ async function bootstrapFromScanner(): Promise<void> {
   } catch { /* ignore */ }
 }
 
-// ── Source 2: Yahoo Finance v8/chart — Forex pairs only ──────────────────────
-
-type YfChart = {
-  chart?: { result?: Array<{ meta?: { regularMarketPrice?: number } }> };
-};
-
-let _yfHost = 0;
-function yfUrl(ticker: string): string {
-  const host = _yfHost++ % 2 === 0 ? "query1" : "query2";
-  return `https://${host}.finance.yahoo.com/v8/finance/chart/${ticker}?interval=1m&range=1d&includePrePost=false`;
-}
-
-async function fetchYahoo(sym: string, ticker: string): Promise<void> {
-  const res = await safeFetch(yfUrl(ticker));
-  if (!res) return;
-  try {
-    const data  = await res.json() as YfChart;
-    const price = data?.chart?.result?.[0]?.meta?.regularMarketPrice;
-    if (price) applyPrice(sym, price);
-  } catch { /* ignore */ }
-}
-
-const YF_TICKERS: Array<[string, string]> = [
-  ["EURUSD", "EURUSD%3DX"],
-  ["GBPUSD", "GBPUSD%3DX"],
-  ["USDJPY", "USDJPY%3DX"],
-];
-
-function pollYahooStaggered(): void {
-  YF_TICKERS.forEach(([sym, ticker], i) => {
-    setTimeout(() => void fetchYahoo(sym, ticker), i * 1_500);
-  });
-}
-
-// ── Source 3: Binance WebSocket — BTCUSD / ETHUSD ────────────────────────────
-
-type BinanceMiniTicker = { s?: string; c?: string };
-type BinanceEnvelope   = { data?: BinanceMiniTicker };
-
-function connectBinance(): void {
-  const streams = "btcusdt@miniTicker/ethusdt@miniTicker";
-  const ws      = new WebSocket(`wss://stream.binance.com:9443/stream?streams=${streams}`);
-
-  ws.on("open", () => logger.info("Binance stream connected (BTC/ETH real-time)"));
-
-  ws.on("message", (raw) => {
-    try {
-      const msg  = JSON.parse(raw.toString()) as BinanceEnvelope;
-      const data = msg.data;
-      if (!data?.s || !data?.c) return;
-      const sym = data.s === "BTCUSDT" ? "BTCUSD"
-                : data.s === "ETHUSDT" ? "ETHUSD"
-                : null;
-      if (sym) applyPrice(sym, parseFloat(data.c));
-    } catch { /* ignore */ }
-  });
-
-  ws.on("close", () => {
-    logger.warn("Binance stream closed — reconnecting in 5 s");
-    setTimeout(connectBinance, 5_000);
-  });
-
-  ws.on("error", (err) => logger.warn({ err }, "Binance stream error"));
-}
-
 // ── Immediate offset reapply ──────────────────────────────────────────────────
 
 export function reapplyOffset(symbol: string): void {
@@ -255,19 +199,12 @@ export function reapplyOffset(symbol: string): void {
 export function startLivePriceFeed(): void {
   // Populate prices immediately from Scanner while the WS handshake completes
   void bootstrapFromScanner();
-  pollYahooStaggered();
 
-  // Primary: TradingView WebSocket — real-time ticks, same feed as the chart
+  // Single TradingView WebSocket — real-time ticks, same feed as the chart
   connectTradingViewWS();
-
-  // Forex: 10 s Yahoo Finance poll
-  setInterval(() => pollYahooStaggered(), 10_000);
-
-  // Crypto: Binance WebSocket
-  connectBinance();
 
   logger.info(
     "Live price feed started " +
-    "(TradingView WS real-time [XAUUSD/XAGUSD/US30] + Yahoo Finance 10 s [Forex] + Binance WS [BTC/ETH])",
+    "(TradingView WS — TVC:GOLD/SILVER/DJI, BITSTAMP:BTC/ETH, FX:EURUSD/GBPUSD/USDJPY)",
   );
 }
