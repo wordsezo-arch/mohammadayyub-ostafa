@@ -992,79 +992,137 @@ export default function Terminal() {
     </div>
 
     {/* ── Edit SL/TP Dialog ─────────────────────────────────────────────── */}
-    <Dialog open={editTrade != null} onOpenChange={(open) => { if (!open) setEditTrade(null); }}>
-      <DialogContent className="bg-[#0f1117] border border-white/10 text-white sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle className="text-base font-semibold">
-            Modify SL / TP
-            {editTrade && (
-              <span className={`ml-2 text-xs font-medium px-1.5 py-0.5 rounded ${
-                editTrade.type === "buy"
-                  ? "bg-emerald-500/15 text-emerald-400"
-                  : "bg-red-500/15 text-red-400"
-              }`}>
-                {editTrade.type.toUpperCase()} {editTrade.symbol} × {editTrade.lots}
-              </span>
-            )}
-          </DialogTitle>
-        </DialogHeader>
+    {editTrade != null && (() => {
+      // Derived validation — runs on every render so it always reflects the
+      // latest editSl / editTp values AND the live mid-price.
+      const modalMid  = rawBid ?? livePrice?.bid ?? null;
+      const slVal     = editSl.trim() !== "" ? parseFloat(editSl) : null;
+      const tpVal     = editTp.trim() !== "" ? parseFloat(editTp) : null;
+      const isBuy     = editTrade.type === "buy";
 
-        <div className="space-y-4 py-2">
-          {editTrade && (
-            <p className="text-[11px] text-white/40">
-              Open price:&nbsp;
-              <span className="text-white/70 font-mono">{editTrade.openPrice}</span>
-              &nbsp;·&nbsp;
-              {editTrade.type === "buy"
-                ? "SL below open · TP above open"
-                : "SL above open · TP below open"}
-            </p>
-          )}
+      let slError: string | null = null;
+      let tpError: string | null = null;
+      if (modalMid != null) {
+        if (slVal != null && !isNaN(slVal)) {
+          if (isBuy  && slVal >= modalMid) slError = `Must be below ${fmt(modalMid)}`;
+          if (!isBuy && slVal <= modalMid) slError = `Must be above ${fmt(modalMid)}`;
+        }
+        if (tpVal != null && !isNaN(tpVal)) {
+          if (isBuy  && tpVal <= modalMid) tpError = `Must be above ${fmt(modalMid)}`;
+          if (!isBuy && tpVal >= modalMid) tpError = `Must be below ${fmt(modalMid)}`;
+        }
+      }
+      const hasErrors = slError != null || tpError != null;
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label className="text-[11px] text-white/60">Stop Loss</Label>
-              <Input
-                type="number"
-                step="any"
-                placeholder="None"
-                value={editSl}
-                onChange={(e) => setEditSl(e.target.value)}
-                className="bg-white/5 border-white/10 text-white text-sm h-9"
-              />
+      return (
+        <Dialog open onOpenChange={(open) => { if (!open) setEditTrade(null); }}>
+          <DialogContent className="bg-[#0f1117] border border-white/10 text-white sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle className="text-base font-semibold flex items-center gap-2 flex-wrap">
+                Modify SL / TP
+                <span className={`text-xs font-medium px-1.5 py-0.5 rounded ${
+                  isBuy
+                    ? "bg-emerald-500/15 text-emerald-400"
+                    : "bg-red-500/15 text-red-400"
+                }`}>
+                  {editTrade.type.toUpperCase()} {editTrade.symbol} × {editTrade.lots}
+                </span>
+              </DialogTitle>
+            </DialogHeader>
+
+            <div className="space-y-4 py-1">
+              {/* ── Price info bar ── */}
+              <div className="flex items-center justify-between rounded-md bg-white/5 border border-white/10 px-3 py-2">
+                <div className="text-[11px] text-white/50">
+                  Open price:&nbsp;
+                  <span className="text-white/70 font-mono">{fmt(editTrade.openPrice)}</span>
+                </div>
+                <div className="text-[11px]">
+                  <span className="text-white/50">Live price:&nbsp;</span>
+                  {modalMid != null
+                    ? <span className="font-mono font-semibold text-yellow-400">{fmt(modalMid)}</span>
+                    : <span className="text-white/30">—</span>
+                  }
+                </div>
+              </div>
+
+              {/* ── Rule hint ── */}
+              <p className="text-[11px] text-white/40">
+                {isBuy
+                  ? "BUY · SL must be below live price · TP must be above live price"
+                  : "SELL · SL must be above live price · TP must be below live price"}
+              </p>
+
+              {/* ── Inputs ── */}
+              <div className="grid grid-cols-2 gap-3">
+                {/* Stop Loss */}
+                <div className="space-y-1">
+                  <Label className={`text-[11px] ${slError ? "text-red-400" : "text-white/60"}`}>
+                    Stop Loss
+                  </Label>
+                  <Input
+                    type="number"
+                    step="any"
+                    placeholder="None"
+                    value={editSl}
+                    onChange={(e) => setEditSl(e.target.value)}
+                    className={`text-sm h-9 transition-colors ${
+                      slError
+                        ? "bg-red-500/10 border-red-500/70 text-red-300 focus-visible:ring-red-500/50"
+                        : "bg-white/5 border-white/10 text-white"
+                    }`}
+                  />
+                  {slError && (
+                    <p className="text-[10px] text-red-400 leading-tight">{slError}</p>
+                  )}
+                </div>
+
+                {/* Take Profit */}
+                <div className="space-y-1">
+                  <Label className={`text-[11px] ${tpError ? "text-red-400" : "text-white/60"}`}>
+                    Take Profit
+                  </Label>
+                  <Input
+                    type="number"
+                    step="any"
+                    placeholder="None"
+                    value={editTp}
+                    onChange={(e) => setEditTp(e.target.value)}
+                    className={`text-sm h-9 transition-colors ${
+                      tpError
+                        ? "bg-red-500/10 border-red-500/70 text-red-300 focus-visible:ring-red-500/50"
+                        : "bg-white/5 border-white/10 text-white"
+                    }`}
+                  />
+                  {tpError && (
+                    <p className="text-[10px] text-red-400 leading-tight">{tpError}</p>
+                  )}
+                </div>
+              </div>
+
+              <p className="text-[10px] text-white/30">Leave a field empty to remove that level.</p>
             </div>
-            <div className="space-y-1.5">
-              <Label className="text-[11px] text-white/60">Take Profit</Label>
-              <Input
-                type="number"
-                step="any"
-                placeholder="None"
-                value={editTp}
-                onChange={(e) => setEditTp(e.target.value)}
-                className="bg-white/5 border-white/10 text-white text-sm h-9"
-              />
-            </div>
-          </div>
-          <p className="text-[10px] text-white/30">Leave a field empty to remove that level.</p>
-        </div>
 
-        <DialogFooter className="gap-2 sm:gap-2">
-          <button
-            className="flex-1 px-3 py-2 rounded-md border border-white/10 text-white/60 text-sm hover:bg-white/5 transition-colors"
-            onClick={() => setEditTrade(null)}
-          >
-            Cancel
-          </button>
-          <button
-            className="flex-1 px-3 py-2 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold disabled:opacity-50 transition-colors"
-            onClick={handleModifySltp}
-            disabled={modifySltp.isPending}
-          >
-            {modifySltp.isPending ? "Saving…" : "Save"}
-          </button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            <DialogFooter className="flex-col gap-2 sm:flex-row sm:gap-2">
+              <button
+                className="flex-1 px-3 py-2 rounded-md border border-white/10 text-white/60 text-sm hover:bg-white/5 transition-colors"
+                onClick={() => setEditTrade(null)}
+              >
+                Cancel
+              </button>
+              <button
+                className="flex-1 px-3 py-2 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                onClick={handleModifySltp}
+                disabled={modifySltp.isPending || hasErrors}
+                title={hasErrors ? "Fix the highlighted errors before saving" : undefined}
+              >
+                {modifySltp.isPending ? "Saving…" : "Save"}
+              </button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      );
+    })()}
     </>
   );
 }
